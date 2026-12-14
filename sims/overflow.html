@@ -1,0 +1,989 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Will it overflow? simulation</title>
+<meta name="claude:search" content="An oddly satisfying physics simulation: colored balls bounce inside a circle with a swinging paddle at the bottom, and every ball the paddle crushes against a wall splits in two until the circle fills up, then the top of the rim bursts open and the balls overflow out of it. It plays generated sound effects, shows a live ball counter, fill percentage, time and copies per second, and works on phones and computers. Similar to the ball multiplying and bouncing-ball simulations popular in short videos and reels.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--ink:#f4f4f6;--mute:#8b8b98;--accent:#ff3b30;--ball:#ffd24a;--panel:#111116;--line:#26262f}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;background:#000;color:var(--ink);font-family:Sora,system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+#app{position:fixed;inset:0;display:grid;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto;grid-template-areas:"head" "stage" "stats" "ctrl"}
+#head{grid-area:head;padding:16px 20px 0}
+#stage{grid-area:stage;position:relative;overflow:hidden}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:manipulation}
+#stats{grid-area:stats;padding:2px 20px 8px}
+#ctrl{grid-area:ctrl;display:flex;gap:8px;padding:6px 14px 14px;justify-content:center}
+.num{font-size:13px;font-weight:600;color:var(--accent);letter-spacing:.02em}
+.num span{color:var(--mute);font-weight:400}
+h1{margin:6px 0 0;font-size:clamp(24px,7vw,34px);line-height:1.05;font-weight:800}
+h1 em{display:block;font-style:normal;color:var(--accent);text-transform:uppercase;letter-spacing:.01em}
+.sub{margin:6px 0 0;color:var(--mute);font-size:13px}
+.count{display:flex;align-items:baseline;gap:8px;font-weight:600;color:#d8d8de;font-size:clamp(18px,5vw,24px);margin-top:4px}
+.count b{color:var(--ball);font-weight:800;font-variant-numeric:tabular-nums;transition:color .4s}
+.bar{position:relative;height:5px;background:#1c1c23;border-radius:4px;margin:8px 0 10px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ffd24a,#ff8a2a 60%,#ff3b30);border-radius:4px}
+.bar.hot i{animation:blink .5s steps(2) infinite}
+@keyframes blink{50%{opacity:.45}}
+dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0}
+dl div{display:flex;flex-direction:column;gap:2px}
+dt{font-size:11px;color:var(--mute)}
+dd{margin:0;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+button{font:600 12px/1.1 Sora,system-ui,sans-serif;color:#e6e6ea;background:var(--panel);border:1px solid var(--line);border-radius:12px;min-height:46px;padding:6px 12px;display:flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;touch-action:manipulation}
+button:hover{background:#18181f}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+button[aria-pressed=false]{color:var(--mute)}
+#ctrl button{flex:1 1 0;max-width:120px}
+@media (max-width:460px){#ctrl{gap:6px;padding:4px 10px 12px}#ctrl button{flex-direction:column;gap:4px;font-size:11px;padding:6px 4px;min-height:52px}.sub{display:none}}
+@media (min-aspect-ratio:6/5){
+  #app{grid-template-columns:clamp(270px,33vw,460px) minmax(0,1fr);grid-template-rows:1fr auto auto auto 1fr;grid-template-areas:". stage" "head stage" "stats stage" "ctrl stage" ". stage"}
+  #head,#stats,#ctrl{padding-left:clamp(20px,5vw,80px);padding-right:8px}
+  #head{padding-top:0}
+  h1{font-size:clamp(28px,3.2vw,46px)}
+  .count{font-size:clamp(20px,1.9vw,28px);margin-top:16px}
+  dl{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;max-width:300px}
+  .bar{max-width:300px}
+  dd{font-size:17px}
+  #ctrl{justify-content:flex-start;flex-wrap:wrap;padding-top:14px}
+  #ctrl button{flex:0 0 auto;max-width:none}
+}
+@media (min-aspect-ratio:6/5) and (max-height:520px){#ctrl button{min-height:40px;padding:4px 10px}h1{font-size:24px}.count{margin-top:6px}.sub{display:none}}
+body.clean #ctrl{display:none}
+.ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;z-index:5}
+#start{position:fixed;background:radial-gradient(circle at 50% 55%,rgba(0,0,0,.25),rgba(0,0,0,.78));cursor:pointer}
+#go{width:96px;height:96px;border-radius:50%;background:var(--accent);border:0;box-shadow:0 0 0 10px rgba(255,59,48,.18),0 0 60px rgba(255,59,48,.55)}
+#go svg{width:38px;height:38px;fill:#fff;stroke:none;margin-left:6px}
+#start .t{margin:14px 0 0;font-size:22px;font-weight:800}
+#start .s{margin:0;color:#b9b9c4;font-size:14px}
+#done{pointer-events:none}
+#done .card{pointer-events:auto;background:rgba(10,10,14,.84);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border:1px solid #2c2c36;border-radius:20px;padding:22px 26px;text-align:center;min-width:240px;animation:pop .5s cubic-bezier(.2,1.4,.4,1)}
+#done .k{margin:0;font-size:13px;font-weight:800;color:var(--accent);letter-spacing:.08em;text-transform:uppercase}
+#done .big{margin:6px 0 2px;font-size:34px;font-weight:800;font-variant-numeric:tabular-nums}
+#done .s{margin:0 0 16px;color:#b9b9c4;font-size:14px}
+#done button{margin:0 auto;background:var(--accent);border:0;color:#fff;font-size:14px;padding:0 22px}
+@keyframes pop{from{transform:scale(.8);opacity:0}to{transform:none;opacity:1}}
+#toast{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);background:rgba(20,20,26,.9);border:1px solid #2c2c36;color:#ddd;font-size:13px;padding:8px 14px;border-radius:20px;opacity:0;transition:opacity .3s;pointer-events:none;white-space:nowrap;z-index:6}
+#toast.on{opacity:1}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){#done .card{animation:none}.bar.hot i{animation:none}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="head">
+    <div class="num">02 <span>— Overflow</span></div>
+    <h1>Will it <em>overflow?</em></h1>
+    <p class="sub">Every ball the paddle crushes against a wall splits in two.</p>
+  </header>
+  <div id="stage">
+    <canvas id="cv" aria-label="Simulation: a swinging paddle crushes balls against the walls, each crushed ball splits in two, until the circle overflows"></canvas>
+    <div id="done" class="ov" hidden>
+      <div class="card">
+        <p class="k">It overflowed</p>
+        <p class="big"><span id="dBalls">0</span> balls</p>
+        <p class="s">in <span id="dTime">0:00</span> · <span id="dSpill">0</span> spilled out</p>
+        <button id="replay" type="button">Replay</button>
+      </div>
+    </div>
+    <div id="toast"></div>
+  </div>
+  <section id="stats" aria-live="off">
+    <div class="count">Balls: <b id="sBalls">1</b></div>
+    <div class="bar" id="bar"><i id="sBar"></i></div>
+    <dl>
+      <div><dt>Fill</dt><dd id="sFill">0%</dd></div>
+      <div><dt>Time</dt><dd id="sTime">0:00.0</dd></div>
+      <div><dt>Copies/s</dt><dd id="sRate">0</dd></div>
+      <div><dt>Spilled</dt><dd id="sSpill">0</dd></div>
+    </dl>
+  </section>
+  <nav id="ctrl" aria-label="Controls">
+    <button id="bRestart" type="button" title="Restart (R)"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg><span>Restart</span></button>
+    <button id="bPause" type="button" title="Pause (Space)"><svg viewBox="0 0 24 24"><path id="pIcon" d="M8 5v14M16 5v14"/></svg><span id="pLbl">Pause</span></button>
+    <button id="bSound" type="button" aria-pressed="true" title="Sound (M)"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path id="sWave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg><span id="sLbl">Sound</span></button>
+    <button id="bSpeed" type="button" title="Paddle speed"><svg viewBox="0 0 24 24"><path d="M12 13l4-4"/><path d="M4.6 18a9 9 0 1 1 14.8 0"/></svg><span id="spLbl">Paddle 1×</span></button>
+    <button id="bHide" type="button" title="Hide controls (H)"><svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 6.1A10 10 0 0 1 12 6c5 0 9 6 9 6a17 17 0 0 1-3 3.6M6.6 7.6C4.3 9.2 3 12 3 12s4 6 9 6c1.4 0 2.7-.4 3.9-1"/></svg><span>Hide</span></button>
+    <button id="bFull" type="button" title="Full screen (F)"><svg viewBox="0 0 24 24"><path id="fIcon" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><span id="fLbl">Full screen</span></button>
+  </nav>
+</div>
+<div id="start" class="ov" role="button" tabindex="0" aria-label="Tap to start">
+  <button id="go" type="button" aria-label="Start"><svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg></button>
+  <p class="t">Tap to start</p>
+  <p class="s">Turn your sound on for the full effect</p>
+</div>
+<script>
+{
+const $ = id => document.getElementById(id);
+const TAU = Math.PI * 2;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ================= Sound (Web Audio, all generated in code) ================= */
+const snd = {
+  ctx: null, on: true, popT: 5, tockT: 4, tickT: 3, crT: 3,
+  init() {
+    if (this.ctx) { if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    let c; try { c = new AC(); } catch (e) { return; }
+    this.ctx = c;
+    const comp = c.createDynamicsCompressor();
+    comp.threshold.value = -18; comp.knee.value = 10; comp.ratio.value = 10; comp.attack.value = 0.002; comp.release.value = 0.15;
+    const m = this.master = c.createGain();
+    m.gain.value = this.on ? 0.8 : 0;
+    m.connect(comp); comp.connect(c.destination);
+    const nb = c.createBuffer(1, c.sampleRate, c.sampleRate), d = nb.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    this.nb = nb;
+    // paddle swish: filtered noise that follows the paddle's speed
+    const sw = c.createBufferSource(); sw.buffer = nb; sw.loop = true;
+    const bp = this.swF = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 1.1;
+    const sg = this.swG = c.createGain(); sg.gain.value = 0;
+    sw.connect(bp); bp.connect(sg); sg.connect(m); sw.start();
+    // low machine hum, rises as the circle fills
+    const hf = this.humF = c.createBiquadFilter(); hf.type = 'lowpass'; hf.frequency.value = 220; hf.Q.value = 2;
+    const hg = this.humG = c.createGain(); hg.gain.value = 0;
+    hf.connect(hg); hg.connect(m);
+    [[55, 'sawtooth', .35], [82.4, 'sine', .5], [110, 'sine', .35]].forEach(([f, t, v]) => {
+      const o = c.createOscillator(); o.type = t; o.frequency.value = f;
+      const g = c.createGain(); g.gain.value = v; o.connect(g); g.connect(hf); o.start();
+    });
+    if (c.state !== 'running') c.resume().catch(() => {});
+  },
+  setOn(v) { this.on = v; if (this.ctx) this.master.gain.setTargetAtTime(v ? .8 : 0, this.ctx.currentTime, .03); },
+  out(node, pan) {
+    const c = this.ctx;
+    if (c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = pan; node.connect(p); p.connect(this.master); }
+    else node.connect(this.master);
+  },
+  env(g, t, peak, a, dur) { g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(.0001, t + dur); },
+  noise(t, dur, type, freq, q, vol, pan) {
+    const c = this.ctx, src = c.createBufferSource(); src.buffer = this.nb;
+    const f = c.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+    const g = c.createGain(); this.env(g, t, vol, .004, dur);
+    src.connect(f); f.connect(g); this.out(g, pan);
+    src.start(t, Math.random() * .5); src.stop(t + dur + .02);
+  },
+  // a copy appears: bubbly "bloop" that climbs a pentatonic scale as the count grows
+  bloop(freq, vol, pan, delay) {
+    const c = this.ctx, t = c.currentTime + delay;
+    const o = c.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(freq * .7, t); o.frequency.exponentialRampToValueAtTime(freq * 1.25, t + .07);
+    const o2 = c.createOscillator(); o2.type = 'triangle'; o2.frequency.value = freq * 2;
+    const g = c.createGain(); this.env(g, t, vol, .006, .16);
+    const g2 = c.createGain(); this.env(g2, t, vol * .25, .003, .06);
+    o.connect(g); o2.connect(g2); this.out(g, pan); this.out(g2, pan);
+    o.start(t); o.stop(t + .18); o2.start(t); o2.stop(t + .08);
+  },
+  // paddle smack: woody knock
+  tock(v, pan) {
+    const c = this.ctx, t = c.currentTime;
+    const o = c.createOscillator(); o.type = 'triangle';
+    const f = 220 + Math.random() * 60;
+    o.frequency.setValueAtTime(f * 2.2, t); o.frequency.exponentialRampToValueAtTime(f, t + .025);
+    const g = c.createGain(); this.env(g, t, Math.min(.22, .06 + v * .07), .002, .09);
+    o.connect(g); this.out(g, pan); o.start(t); o.stop(t + .1);
+    this.noise(t, .025, 'bandpass', 2600, 1.4, Math.min(.12, .03 + v * .04), pan);
+  },
+  // a ball crushed flat between the paddle and a wedge: squelch + thump
+  crunch(v, pan, delay) {
+    const c = this.ctx, t = c.currentTime + delay;
+    this.noise(t, .06, 'bandpass', 1200 + Math.random() * 600, 1.6, .1 + .12 * v, pan);
+    const o = c.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(170, t); o.frequency.exponentialRampToValueAtTime(55, t + .09);
+    const g = c.createGain(); this.env(g, t, .12 + .14 * v, .003, .11);
+    o.connect(g); this.out(g, pan); o.start(t); o.stop(t + .12);
+    const p = c.createOscillator(); p.type = 'triangle';
+    p.frequency.setValueAtTime(520, t + .01); p.frequency.exponentialRampToValueAtTime(260, t + .05);
+    const pg = c.createGain(); this.env(pg, t + .01, .05 + .05 * v, .002, .06);
+    p.connect(pg); this.out(pg, pan); p.start(t + .01); p.stop(t + .08);
+  },
+  // light bounce on the rim or walls
+  tick(v, pan) {
+    const c = this.ctx, t = c.currentTime;
+    const o = c.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(1300 + Math.random() * 400, t); o.frequency.exponentialRampToValueAtTime(650, t + .05);
+    const g = c.createGain(); this.env(g, t, Math.min(.12, v * .06), .003, .07);
+    o.connect(g); this.out(g, pan); o.start(t); o.stop(t + .08);
+  },
+  // metronome click when the paddle turns around
+  turn(pan) {
+    const c = this.ctx, t = c.currentTime;
+    const o = c.createOscillator(); o.type = 'square'; o.frequency.value = 1900;
+    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2000; f.Q.value = 4;
+    const g = c.createGain(); this.env(g, t, .035, .001, .03);
+    o.connect(f); f.connect(g); this.out(g, pan); o.start(t); o.stop(t + .04);
+  },
+  alarm() {
+    const c = this.ctx; if (!c) return;
+    const t = c.currentTime;
+    for (let k = 0; k < 2; k++) {
+      const o = c.createOscillator(); o.type = 'sawtooth';
+      const tt = t + k * .42;
+      o.frequency.setValueAtTime(440, tt); o.frequency.exponentialRampToValueAtTime(900, tt + .32);
+      const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2200;
+      const g = c.createGain(); this.env(g, tt, .09, .02, .38);
+      o.connect(f); f.connect(g); g.connect(this.master); o.start(tt); o.stop(tt + .4);
+    }
+  },
+  crack(pan) {
+    const c = this.ctx; if (!c) return;
+    const t = c.currentTime;
+    this.noise(t, .07, 'highpass', 2500, .7, .3, pan);
+    const o = c.createOscillator(); o.type = 'square';
+    o.frequency.setValueAtTime(2400 + Math.random() * 1200, t); o.frequency.exponentialRampToValueAtTime(300, t + .03);
+    const g = c.createGain(); g.gain.setValueAtTime(.05, t); g.gain.exponentialRampToValueAtTime(.0001, t + .04);
+    o.connect(g); this.out(g, pan); o.start(t); o.stop(t + .05);
+  },
+  burst() {
+    const c = this.ctx; if (!c) return;
+    const t = c.currentTime;
+    this.noise(t, .8, 'highpass', 1800, .5, .45, 0);
+    this.noise(t, .4, 'lowpass', 500, .8, .5, 0);
+    const o = c.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(95, t); o.frequency.exponentialRampToValueAtTime(30, t + .6);
+    const g = c.createGain(); this.env(g, t, .7, .01, .7);
+    o.connect(g); g.connect(this.master); o.start(t); o.stop(t + .75);
+    // the gush of balls pouring out
+    const src = c.createBufferSource(); src.buffer = this.nb; src.loop = true;
+    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = .8;
+    f.frequency.setValueAtTime(500, t); f.frequency.exponentialRampToValueAtTime(2400, t + 1.2); f.frequency.exponentialRampToValueAtTime(900, t + 3.5);
+    const gg = c.createGain(); gg.gain.setValueAtTime(.0001, t); gg.gain.exponentialRampToValueAtTime(.2, t + .15); gg.gain.exponentialRampToValueAtTime(.0001, t + 3.8);
+    src.connect(f); f.connect(gg); gg.connect(this.master); src.start(t); src.stop(t + 4);
+    for (let i = 0; i < 14; i++) {
+      const tt = t + .02 + Math.random() * .9, fr = 1600 + Math.random() * 3800;
+      const p = c.createOscillator(); p.type = 'sine'; p.frequency.value = fr;
+      const pg = c.createGain(); this.env(pg, tt, .04 + Math.random() * .04, .002, .25 + Math.random() * .3);
+      p.connect(pg); this.out(pg, Math.random() * 1.6 - .8); p.start(tt); p.stop(tt + .6);
+    }
+  },
+  finish() {
+    const c = this.ctx; if (!c) return;
+    [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
+      const t = c.currentTime + i * .085;
+      const o = c.createOscillator(); o.type = i % 2 ? 'triangle' : 'sine'; o.frequency.value = f;
+      const g = c.createGain(); this.env(g, t, .13, .01, 1.8);
+      o.connect(g); g.connect(this.master); o.start(t); o.stop(t + 1.9);
+    });
+  },
+  frame(dt, s, live) {
+    const c = this.ctx;
+    if (!c || c.state !== 'running') return;
+    this.popT = Math.min(5, this.popT + dt * 30);
+    this.tockT = Math.min(4, this.tockT + dt * 22);
+    this.tickT = Math.min(3, this.tickT + dt * 14);
+    this.crT = Math.min(3, this.crT + dt * 24);
+    const cr = s.crush, m = cr.length / 3;
+    // many crushes in one frame play as a few louder ones
+    for (let i = 0; i < m && this.crT >= 1 && i < 3; i++) { this.crT--; this.crunch(Math.min(1, m / 6), Math.max(-1, Math.min(1, cr[i * 3] * .8)), i * .025); }
+    const g = Math.log2(s.n + 1);
+    const sp = s.spawns;
+    for (let i = 0; i < sp.length && this.popT >= 1 && i < 3; i++) {
+      this.popT--;
+      const idx = Math.min(16, Math.floor(g * 1.4) + (Math.random() * 3 | 0));
+      const semi = 12 * Math.floor(idx / 5) + [0, 2, 4, 7, 9][idx % 5];
+      this.bloop(293.66 * 2 ** (semi / 12), .16 / Math.sqrt(1 + i * .8), Math.max(-1, Math.min(1, sp[i] * .8)), i * .015);
+    }
+    const hs = s.hits;
+    for (let i = 0; i < hs.length && this.tockT >= 1 && i < 4; i += 2) { this.tockT--; this.tock(hs[i], Math.max(-1, Math.min(1, hs[i + 1] * .8))); }
+    const tk = s.ticks;
+    for (let i = 0; i < tk.length && this.tickT >= 1 && i < 4; i += 2) { this.tickT--; this.tick(tk[i], tk[i + 1]); }
+    if (s.turned) this.turn(s.th > 0 ? .5 : -.5);
+    const now = c.currentTime, w = Math.min(1, Math.abs(s.om) / s.omMax);
+    this.swG.gain.setTargetAtTime(live ? .05 * w * w : 0, now, .04);
+    this.swF.frequency.setTargetAtTime(500 + 1100 * w, now, .05);
+    const fill = Math.min(1, s.n / s.OVER);
+    this.humG.gain.setTargetAtTime(live && !s.open ? .02 + .07 * fill * fill : 0, now, .2);
+    this.humF.frequency.setTargetAtTime(160 + 900 * fill * fill, now, .2);
+  }
+};
+
+/*PHYS*/
+/* ================= Simulation 02: overflow ================= */
+const H = 1 / 180; // fixed physics step
+function Overflow() {
+  const R = 1, r = 0.02, G = 2.6, D = 2 * r, D2 = D * D, RR = R - r;
+  // pivot near the bottom, two fixed wedges that make a V-shaped floor, a half dome over the pivot
+  const PX = 0, PY = 0.93, HUB = 0.24, PHI = 50 * Math.PI / 180;
+  const nLx = Math.cos(PHI), nLy = -Math.sin(PHI), nRx = -Math.cos(PHI), nRy = -Math.sin(PHI);
+  // paddle: a long tapered wedge hinged at the pivot, swinging like a metronome
+  // its sides run through the pivot, so at the end of each swing it lies flat on a wedge and closes the gap completely
+  const PL = 1.2, W0 = 0, W1 = 0.22, ALPHA = Math.atan2(W1, PL), AMP = PHI - ALPHA, PER = 2.6, SW = 0.8, KICK = 0.45;
+  const EL = Math.hypot(PL, W1) - r; // furthest a trapped ball can sit from the pivot
+  const EW = .7, SPRING = 1.5; // wall bounce, how hard a pair springs out of a reopening gap
+  const LID = 62 * Math.PI / 180; // half-width of the top arc that bursts open
+  // overflow point: ~70% of the open floor area packed with balls
+  let free = 0; { let tot = 0, ins = 0; const rnd = mulberry(7);
+    for (let k = 0; k < 60000; k++) { const x = rnd() * 2 - 1, y = rnd() * 2 - 1; if (x * x + y * y > RR * RR) continue; tot++;
+      const qx = x - PX, qy = y - PY;
+      if (qx * nLx + qy * nLy < r || qx * nRx + qy * nRy < r || qx * qx + qy * qy < (HUB + r) ** 2) continue;
+      const u = -qy, w = Math.abs(qx); if (u > 0 && u < PL && w < W1 * u / PL) continue; ins++; }
+    free = Math.PI * RR * RR * ins / tot; }
+  const OVER = Math.floor(0.7 * free / (Math.PI * r * r));
+  const CAP = OVER + 64;
+  const px = new Float32Array(CAP), py = new Float32Array(CAP), ox = new Float32Array(CAP), oy = new Float32Array(CAP);
+  const cd = new Float32Array(CAP), fl = new Float32Array(CAP), col = new Uint8Array(CAP), es = new Uint8Array(CAP);
+  // st: 0 free, 1 caught in a closing gap, 2 crushed and split (waiting for the gap to reopen); rho/sd: where it sits in the gap
+  const st = new Uint8Array(CAP), rho = new Float32Array(CAP), sd = new Int8Array(CAP);
+  const OFF = 1.06, CELL = D, GN = Math.ceil(2 * OFF / CELL) + 1, NC = GN * GN;
+  const cs = new Int32Array(NC + 1), cur = new Int32Array(NC), ci = new Int32Array(CAP), srt = new Int32Array(CAP);
+  const OMMAX = AMP * Math.PI / SW;
+  const S = { R, r, HUB, PX, PY, PHI, PL, W0, W1, ALPHA, LID, OVER, px, py, fl, col, es, st, rho, sd, n: 0, t: 0, pt: 0, th: 0, om: 0, omMax: OMMAX, speed: 1, ps: 1,
+    over: false, overAt: 0, final: 0, open: false, gf: 1, spilled: 0, copies: 0, hitsN: 0, turned: false, spawns: [], hits: [], ticks: [], ev: [], crush: [], crushN: 0, palIdx: 0 };
+
+  function add(x, y, vx, vy, c) { const i = S.n++; px[i] = x; py[i] = y; ox[i] = x - vx * H; oy[i] = y - vy * H; cd[i] = 0; fl[i] = 0; col[i] = c; es[i] = 0; st[i] = 0; return i; }
+  S.reset = () => {
+    S.n = 0; S.t = 0; S.pt = 0; swing(0, 1); S.gf = 1; S.ps = 1; S.over = false; S.open = false; S.final = 0; S.overAt = 0; S.spilled = 0;
+    S.copies = 0; S.hitsN = 0; S.crushN = 0; S.palIdx = 0;
+    add(0.05, -0.55, 0.35, 0, 0);
+  };
+  S.idle = dt => { S.pt += dt * .5; swing(S.pt, .5); };
+  // one sweep: a quick eased swing from one side to the other, then a short rest, like a flipper
+  function swing(pt, k) {
+    const half = PER / 2, c = Math.floor(pt / half), x = pt - c * half, dir = c % 2 ? -1 : 1;
+    if (x < SW) { const f = Math.PI * x / SW; S.th = -dir * AMP * Math.cos(f); S.om = dir * AMP * Math.PI / SW * Math.sin(f) * k; }
+    else { S.th = dir * AMP; S.om = 0; }
+  }
+  S.colorFor = n => { const l = Math.log2(n + 1); return Math.floor(l * .75) % 7; };
+  S.burst = () => {
+    S.open = true; S.gf = .45; S.ps = 1.5;
+    for (let i = 0; i < S.n; i++) {
+      if (es[i]) continue;
+      st[i] = 0;
+      const x = px[i], y = py[i];
+      const vy = -(1.5 + Math.random() * 1.3) * (0.75 + 0.35 * (1 - y) / 2), vx = x * .9 + (Math.random() - .5) * .7;
+      ox[i] = x - vx * H; oy[i] = y - vy * H;
+    }
+  };
+
+  function pair(i, j) {
+    const dx = px[j] - px[i], dy = py[j] - py[i], d2 = dx * dx + dy * dy;
+    if (d2 >= D2) return;
+    if (d2 < 1e-12) { px[j] += (Math.random() - .5) * r * .2; py[j] += (Math.random() - .5) * r * .2; return; }
+    const d = Math.sqrt(d2), k = (D - d) * .5 / d, cx = dx * k, cy = dy * k;
+    px[i] -= cx; py[i] -= cy; px[j] += cx; py[j] += cy;
+    ox[i] -= cx * .3; oy[i] -= cy * .3; ox[j] += cx * .3; oy[j] += cy * .3;
+  }
+  function collide(n) {
+    cs.fill(0);
+    for (let i = 0; i < n; i++) {
+      if (es[i] || st[i]) { ci[i] = -1; continue; }
+      let cx = ((px[i] + OFF) / CELL) | 0, cy = ((py[i] + OFF) / CELL) | 0;
+      if (cx < 0) cx = 0; else if (cx >= GN) cx = GN - 1;
+      if (cy < 0) cy = 0; else if (cy >= GN) cy = GN - 1;
+      const c = cy * GN + cx; ci[i] = c; cs[c + 1]++;
+    }
+    for (let c = 0; c < NC; c++) cs[c + 1] += cs[c];
+    cur.set(cs.subarray(0, NC));
+    for (let i = 0; i < n; i++) if (ci[i] >= 0) srt[cur[ci[i]]++] = i;
+    for (let cy = 0; cy < GN; cy++) for (let cx = 0; cx < GN; cx++) {
+      const c = cy * GN + cx, a0 = cs[c], a1 = cs[c + 1];
+      if (a0 === a1) continue;
+      for (let a = a0; a < a1; a++) {
+        const i = srt[a];
+        for (let b = a + 1; b < a1; b++) pair(i, srt[b]);
+        if (cx + 1 < GN) { const c2 = c + 1; for (let b = cs[c2], e = cs[c2 + 1]; b < e; b++) pair(i, srt[b]); }
+        if (cy + 1 < GN) {
+          const c3 = c + GN;
+          if (cx > 0) for (let b = cs[c3 - 1], e = cs[c3]; b < e; b++) pair(i, srt[b]);
+          for (let b = cs[c3], e = cs[c3 + 1]; b < e; b++) pair(i, srt[b]);
+          if (cx + 1 < GN) for (let b = cs[c3 + 1], e = cs[c3 + 2]; b < e; b++) pair(i, srt[b]);
+        }
+      }
+    }
+  }
+  // bounce off a static surface with outward normal (nx, ny); returns impact speed
+  function wall(i, nx, ny, pen, h, e0) {
+    const vx = px[i] - ox[i], vy = py[i] - oy[i], vn = vx * nx + vy * ny;
+    px[i] += nx * pen; py[i] += ny * pen;
+    if (vn < 0) {
+      const sp = -vn / h, e = sp > .22 ? e0 : 0;
+      const tx = (vx - vn * nx) * .995, ty = (vy - vn * ny) * .995;
+      ox[i] = px[i] - (tx - e * vn * nx); oy[i] = py[i] - (ty - e * vn * ny);
+      return sp;
+    }
+    ox[i] = px[i] - vx; oy[i] = py[i] - vy;
+    return 0;
+  }
+  function tick(sp, x) { if (sp > .6 && S.n <= 60 && S.ticks.length < 8) S.ticks.push(sp, x * .8); }
+
+  // paddle frame for this step
+  let ax = 0, ay = -1, wx = 1, wy = 0;
+  const slope = (W1 - W0) / PL, eLen = Math.hypot(PL, W1 - W0), enU = -(W1 - W0) / eLen, enW = PL / eLen; // outward normal of the +w edge in (u,w)
+  function paddle(i, h) {
+    const qx = px[i] - PX, qy = py[i] - PY;
+    const u = qx * ax + qy * ay, w0 = qx * wx + qy * wy;
+    if (u < HUB - r || u > PL + r) return;
+    const sgn = w0 < 0 ? -1 : 1, w = w0 * sgn, half = W0 + slope * u;
+    if (w > W1 + r) return;
+    // closest point on the side edge (0,W0)->(PL,W1) and on the top edge (PL,0..W1)
+    let t = (u * PL + (w - W0) * (W1 - W0)) / (eLen * eLen); t = t < 0 ? 0 : t > 1 ? 1 : t;
+    let cu = PL * t, cw = W0 + (W1 - W0) * t, du = u - cu, dw = w - cw, ds = du * du + dw * dw;
+    const tw = w < W1 ? w : W1, du2 = u - PL, dw2 = w - tw, ds2 = du2 * du2 + dw2 * dw2;
+    let nu, nw, pen;
+    const inside = u <= PL && w <= half;
+    if (inside) {
+      const dSide = (half - w) * enW, dTop = PL - u; // distance to each edge
+      if (dSide < dTop) { nu = enU; nw = enW; pen = dSide + r; } else { nu = 1; nw = 0; pen = dTop + r; }
+    } else {
+      if (ds2 < ds) { ds = ds2; du = du2; dw = dw2; }
+      if (ds >= r * r) return;
+      const d = Math.sqrt(ds) || 1e-6; nu = du / d; nw = dw / d; pen = r - d;
+    }
+    nw *= sgn;
+    const nx = nu * ax + nw * wx, ny = nu * ay + nw * wy;
+    px[i] += nx * pen; py[i] += ny * pen;
+    // contact point velocity of the swinging paddle
+    const rx = px[i] - nx * r - PX, ry = py[i] - ny * r - PY;
+    const svx = -S.om * ry, svy = S.om * rx;
+    const vx = (px[i] - ox[i]) / h, vy = (py[i] - oy[i]) / h;
+    const relx = vx - svx, rely = vy - svy, vn = relx * nx + rely * ny;
+    const ready = cd[i] <= 0;
+    if (vn >= 0 && !ready) return;
+    // the paddle acts like a bumper: a smack throws the ball off with an extra kick, biased upward
+    const hard = -vn > .18 || ready, e = hard ? .8 : 0;
+    let kx = 0, ky = 0;
+    if (ready) { kx = nx * KICK; ky = (ny - .6) * KICK; }
+    const vnc = vn < 0 ? vn : 0, tx = (relx - vnc * nx) * .9, ty = (rely - vnc * ny) * .9;
+    const nvx = svx + tx - e * vnc * nx + kx, nvy = svy + ty - e * vnc * ny + ky;
+    ox[i] = px[i] - nvx * h; oy[i] = py[i] - nvy * h;
+    if (ready) {
+      S.hitsN++;
+      if (S.hits.length < 8) S.hits.push(Math.hypot(nvx, nvy), px[i]);
+      cd[i] = .35;
+    }
+  }
+  // gap between the paddle's face and the wedge on side s (0 when the paddle lies flat on it)
+  const gapOf = s1 => PHI - s1 * S.th - ALPHA;
+  S.gapOf = gapOf;
+  // a free ball squeezed between the closing paddle and a wedge gets caught in the gap
+  function catchBalls(n) {
+    if (S.over || S.om === 0) return;
+    const s1 = S.om > 0 ? 1 : -1, g = gapOf(s1), face = S.th + s1 * ALPHA;
+    for (let i = 0; i < n; i++) {
+      if (es[i] || st[i]) continue;
+      const qx = px[i] - PX, qy = py[i] - PY, q = Math.hypot(qx, qy);
+      if (q < HUB || q > EL) continue;
+      const a = Math.atan2(qx, -qy);
+      if (s1 * (a - face) < -r / q * .5) continue; // not inside the gap on this side
+      if (g * q < 2 * r) { st[i] = 1; rho[i] = q; sd[i] = s1; }
+    }
+  }
+  // trapped balls ride in the gap, get flattened, split in two when it shuts, and spring out when it reopens
+  function trapped(h) {
+    const n = S.n;
+    for (let i = 0; i < n; i++) {
+      const k = st[i];
+      if (!k) continue;
+      const s1 = sd[i], g = gapOf(s1), q = rho[i], a = s1 * (PHI - g / 2);
+      px[i] = ox[i] = PX + Math.sin(a) * q; py[i] = oy[i] = PY - Math.cos(a) * q;
+      const sq = g * q / (2 * r);
+      if (k === 1 && sq < .2) { st[i] = 2; split(i); }
+      else if (k === 2 && sq > 1.05 && s1 * S.om < 0) release(i, h);
+      else if (k === 1 && s1 * S.om < 0 && sq > 1.05) st[i] = 0;
+    }
+  }
+  function split(i) {
+    S.crushN++;
+    if (S.crush.length < 24) S.crush.push(px[i], py[i], col[i]);
+    if (S.over || S.n >= CAP) return;
+    const q = rho[i], up = q + r * 1.05 <= EL;
+    const j = add(px[i], py[i], 0, 0, S.colorFor(S.n));
+    st[j] = 2; sd[j] = sd[i];
+    if (up) { rho[j] = q + r * 1.05; rho[i] = Math.max(HUB + r * .2, q - r * .15); }
+    else { rho[j] = q - r * 1.05; }
+    S.copies++;
+    if (S.ev.length < 300) S.ev.push(px[i], py[i], col[j]);
+    if (S.n >= OVER) { S.over = true; S.overAt = S.t; S.final = S.n; }
+  }
+  function release(i, h) {
+    st[i] = 0;
+    const s1 = sd[i], nx = s1 < 0 ? nLx : nRx, ny = s1 < 0 ? nLy : nRy, k = SPRING * (.8 + Math.random() * .4);
+    const vx = nx * k + (Math.random() - .5) * .3, vy = ny * k - .5;
+    ox[i] = px[i] - vx * h; oy[i] = py[i] - vy * h;
+    fl[i] = 1; cd[i] = .3;
+    if (S.spawns.length < 16) S.spawns.push(px[i]);
+  }
+  function bounds(n, h) {
+    const cosL = Math.cos(LID);
+    for (let i = 0; i < n; i++) {
+      if (es[i] || st[i]) continue;
+      paddle(i, h);
+      let x = px[i], y = py[i];
+      // V floor
+      let s = (x - PX) * nLx + (y - PY) * nLy;
+      if (s < r) tick(wall(i, nLx, nLy, r - s, h, EW), x);
+      x = px[i]; y = py[i];
+      s = (x - PX) * nRx + (y - PY) * nRy;
+      if (s < r) tick(wall(i, nRx, nRy, r - s, h, EW), x);
+      x = px[i]; y = py[i];
+      // dome over the pivot
+      const qx = x - PX, qy = y - PY, q2 = qx * qx + qy * qy, HR = HUB + r;
+      if (q2 < HR * HR) { const q = Math.sqrt(q2) || 1e-6; tick(wall(i, qx / q, qy / q, HR - q, h, EW), x); }
+      // rim (open at the top once it bursts)
+      x = px[i]; y = py[i];
+      const d2 = x * x + y * y;
+      if (d2 > RR * RR) {
+        const d = Math.sqrt(d2);
+        if (S.open && -y / d > cosL) { if (d > R + r * 1.5) { es[i] = 1; S.spilled++; } }
+        else tick(wall(i, -x / d, -y / d, d - RR, h, EW), x);
+      }
+    }
+  }
+  S.step = h => {
+    S.t += h;
+    const wasMoving = S.om !== 0;
+    S.pt += h * S.speed * S.ps;
+    swing(S.pt, S.speed * S.ps);
+    if (wasMoving && S.om === 0) S.turned = true;
+    ax = Math.sin(S.th); ay = -Math.cos(S.th); wx = Math.cos(S.th); wy = Math.sin(S.th);
+    if (S.open && S.gf < 1) S.gf = Math.min(1, S.gf + h * .25);
+    const gh = G * S.gf * h * h, n = S.n;
+    for (let i = 0; i < n; i++) {
+      const x = px[i], y = py[i];
+      const vx = (x - ox[i]) * .9985, vy = (y - oy[i]) * .9985;
+      ox[i] = x; oy[i] = y; px[i] = x + vx; py[i] = y + vy + gh;
+      if (cd[i] > 0) cd[i] -= h;
+      if (fl[i] > 0) fl[i] -= h * 2.5;
+    }
+    collide(n);
+    bounds(n, h);
+    catchBalls(n);
+    trapped(h);
+    if (S.open) {
+      for (let i = 0; i < S.n; i++) {
+        if (es[i] && (py[i] > 3.2 || px[i] > 3.5 || px[i] < -3.5)) {
+          const j = --S.n;
+          px[i] = px[j]; py[i] = py[j]; ox[i] = ox[j]; oy[i] = oy[j]; cd[i] = cd[j]; fl[i] = fl[j]; col[i] = col[j]; es[i] = es[j]; st[i] = st[j]; rho[i] = rho[j]; sd[i] = sd[j]; i--;
+        }
+      }
+    }
+  };
+  S.inside = () => { let k = 0; for (let i = 0; i < S.n; i++) if (!es[i]) k++; return k; };
+  return S;
+}
+function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+/*ENDPHYS*/
+
+/* ================= Colors ================= */
+const PAL = [[48, 95, 60], [6, 88, 60], [26, 95, 58], [340, 85, 64], [195, 85, 60], [88, 70, 55], [270, 75, 68]];
+const palCss = i => `hsl(${PAL[i][0]} ${PAL[i][1]}% ${PAL[i][2]}%)`;
+
+/* ================= Particles ================= */
+const P = {
+  N: 900, n: 0,
+  x: new Float32Array(900), y: new Float32Array(900), vx: new Float32Array(900), vy: new Float32Array(900),
+  l: new Float32Array(900), ml: new Float32Array(900), k: new Uint8Array(900),
+  add(x, y, vx, vy, life, kind) {
+    if (this.n >= this.N) return;
+    const i = this.n++;
+    this.x[i] = x; this.y[i] = y; this.vx[i] = vx; this.vy[i] = vy; this.l[i] = life; this.ml[i] = life; this.k[i] = kind;
+  },
+  update(dt) {
+    for (let i = 0; i < this.n; i++) {
+      this.l[i] -= dt;
+      if (this.l[i] <= 0) {
+        const j = --this.n;
+        this.x[i] = this.x[j]; this.y[i] = this.y[j]; this.vx[i] = this.vx[j]; this.vy[i] = this.vy[j];
+        this.l[i] = this.l[j]; this.ml[i] = this.ml[j]; this.k[i] = this.k[j];
+        i--; continue;
+      }
+      this.x[i] += this.vx[i] * dt; this.y[i] += this.vy[i] * dt;
+      this.vy[i] += 1.8 * dt; this.vx[i] *= .985; this.vy[i] *= .985;
+    }
+  }
+};
+
+/* ================= Engine ================= */
+const cv = $('cv'), ctx = cv.getContext('2d', { alpha: false });
+const sim = Overflow(); sim.reset();
+let running = false, paused = false, acc = 0, last = performance.now();
+let W = 0, Hh = 0, dpr = 1, view = { cx: 0, cy: 0, S: 1 };
+let spr = [], sprR = 0, lastHud = '', rate = 0, ring = 0, flash = 0, shake = 0, banner = 0, doneShown = false, cardShown = false, burst = false;
+let cracks = [], crackShown = 0, frags = [], hitGlow = 0, squeeze = 0;
+const BURST_AT = 1.3, CARD_AT = 6.5;
+const speeds = [1, 1.4, 1.8, .7];
+let speedIdx = 0;
+
+function makeSprites(rp) {
+  const out = [];
+  for (let k = 0; k < PAL.length; k++) {
+    const [h, s, l] = PAL[k];
+    const sz = Math.ceil(rp * 2 + 2), c = document.createElement('canvas');
+    c.width = c.height = sz;
+    const g = c.getContext('2d'), m = sz / 2;
+    const gr = g.createRadialGradient(m - rp * .35, m - rp * .4, 0, m, m, rp);
+    gr.addColorStop(0, `hsl(${h} ${s}% ${Math.min(95, l + 28)}%)`); gr.addColorStop(.5, `hsl(${h} ${s}% ${l}%)`); gr.addColorStop(1, `hsl(${h} ${s}% ${l - 24}%)`);
+    g.fillStyle = gr; g.beginPath(); g.arc(m, m, rp, 0, TAU); g.fill();
+    const hz = Math.ceil(rp * 5 + 2), c2 = document.createElement('canvas');
+    c2.width = c2.height = hz;
+    const g2 = c2.getContext('2d'), m2 = hz / 2;
+    const gr2 = g2.createRadialGradient(m2, m2, 0, m2, m2, rp * 2.5);
+    gr2.addColorStop(0, 'rgba(255,255,255,1)'); gr2.addColorStop(.3, `hsla(${h},${s}%,${l + 10}%,.9)`); gr2.addColorStop(1, `hsla(${h},${s}%,${l}%,0)`);
+    g2.fillStyle = gr2; g2.fillRect(0, 0, hz, hz);
+    out.push({ base: c, half: sz / 2, hot: c2, hhalf: hz / 2 });
+  }
+  return out;
+}
+
+function resize() {
+  const st = $('stage');
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = Math.max(1, Math.round(st.clientWidth * dpr)); Hh = Math.max(1, Math.round(st.clientHeight * dpr));
+  cv.width = W; cv.height = Hh;
+  view.cx = W / 2; view.cy = Hh / 2;
+  view.S = Math.min(W, Hh) / 2 * .86;
+  sprR = 0;
+  draw();
+}
+
+function start() {
+  snd.init();
+  $('start').hidden = true;
+  if (!running) { running = true; paused = false; }
+  setPauseUi();
+}
+function restart() {
+  sim.reset(); P.n = 0; acc = 0; rate = 0; ring = 0; flash = 0; shake = 0; banner = 0; hitGlow = 0; squeeze = 0;
+  doneShown = false; cardShown = false; burst = false; cracks = []; crackShown = 0; frags = [];
+  $('done').hidden = true;
+  if (running) { paused = false; setPauseUi(); }
+  hud(true);
+}
+function setPauseUi() {
+  $('pLbl').textContent = paused ? 'Play' : 'Pause';
+  $('pIcon').setAttribute('d', paused ? 'M7 5l12 7-12 7z' : 'M8 5v14M16 5v14');
+}
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2200);
+}
+function fmtTime(t) { const m = Math.floor(t / 60), s = t - m * 60; return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1); }
+
+function hud(force) {
+  const n = sim.over ? sim.final : sim.n, pct = Math.min(100, n / sim.OVER * 100);
+  const key = n + '|' + Math.floor(sim.t * 10) + '|' + Math.round(rate) + '|' + sim.spilled;
+  if (!force && key === lastHud) return;
+  lastHud = key;
+  $('sBalls').textContent = n.toLocaleString('en-US');
+  $('sFill').textContent = (pct >= 99.95 ? 100 : pct.toFixed(pct < 10 ? 1 : 0)) + '%';
+  $('sBar').style.width = pct + '%';
+  $('bar').classList.toggle('hot', pct >= 85);
+  $('sTime').textContent = fmtTime(sim.over ? sim.overAt : sim.t);
+  $('sRate').textContent = Math.round(rate).toLocaleString('en-US');
+  $('sSpill').textContent = sim.spilled.toLocaleString('en-US');
+  const c = palCss(sim.colorFor(n));
+  if (c !== hud.c) { hud.c = c; document.documentElement.style.setProperty('--ball', c); }
+}
+
+function planCracks() {
+  cracks = [];
+  const K = 9;
+  for (let i = 0; i < K; i++) {
+    const a = -Math.PI / 2 - sim.LID + (i + .5) * 2 * sim.LID / K + (Math.random() - .5) * .08;
+    const pts = [[1.06, 0]];
+    for (let q = 1; q <= 4; q++) pts.push([1.06 - q * .028, (q % 2 ? 1 : -1) * (.006 + Math.random() * .012)]);
+    cracks.push({ a, pts });
+  }
+  cracks.sort(() => Math.random() - .5);
+  crackShown = 0;
+}
+function makeFrags() {
+  frags = [];
+  const K = 7, a0 = -Math.PI / 2 - sim.LID, span = 2 * sim.LID / K;
+  for (let i = 0; i < K; i++) {
+    const s = a0 + i * span, e = s + span, m = (s + e) / 2, sp = .9 + Math.random() * .9;
+    frags.push({ a0: s, a1: e, mx: Math.cos(m), my: Math.sin(m), dx: 0, dy: 0, vx: Math.cos(m) * sp * .9, vy: Math.sin(m) * sp - .5, rot: 0, vr: (Math.random() - .5) * 6 });
+    for (let q = 0; q < 10; q++) {
+      const a = s + Math.random() * span, v = .5 + Math.random() * 1.6, j = (Math.random() - .5) * 1.2;
+      P.add(Math.cos(a), Math.sin(a), (Math.cos(a) + j * -Math.sin(a)) * v, (Math.sin(a) + j * Math.cos(a)) * v - .4, .5 + Math.random() * .7, 2);
+    }
+  }
+}
+
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  const s = sim;
+  s.ev.length = 0; s.crush.length = 0; s.spawns.length = 0; s.hits.length = 0; s.ticks.length = 0; s.turned = false;
+  const c0 = s.copies;
+  const live = running && !paused;
+  if (live) {
+    acc += dt;
+    let k = 0;
+    while (acc >= H && k < 5) { s.step(H); acc -= H; k++; }
+    if (k === 5) acc = 0; // slow device: let the simulation run a bit slower instead of freezing
+  } else if (!running) s.idle(dt);
+
+  if (live) {
+    rate = rate * .9 + ((s.copies - c0) / Math.max(dt, 1e-3)) * .1;
+    // juice squirting out along the seam where a ball gets crushed
+    const cr = s.crush, m = cr.length / 3, every = Math.max(1, Math.ceil(m / 16));
+    for (let e = 0; e < m; e += every) {
+      const x = cr[e * 3], y = cr[e * 3 + 1], qx = x - s.PX, qy = y - s.PY, q = Math.hypot(qx, qy) || 1, ux = qx / q, uy = qy / q;
+      for (let k = 0; k < 6; k++) {
+        const dir = k % 2 ? 1 : -1, sp = .5 + Math.random() * 1.1, j = (Math.random() - .5) * .35;
+        P.add(x, y, (ux - uy * j) * sp * dir, (uy + ux * j) * sp * dir, .25 + Math.random() * .3, k < 4 ? 3 + cr[e * 3 + 2] : 2);
+      }
+    }
+    if (m) squeeze = Math.min(1, squeeze + m * .08);
+    if (s.hits.length) hitGlow = Math.min(1, hitGlow + s.hits.length * .05);
+    if (s.over && !doneShown) {
+      doneShown = true; ring = 1; banner = 1; snd.alarm();
+      $('dBalls').textContent = s.final.toLocaleString('en-US');
+      $('dTime').textContent = fmtTime(s.overAt);
+      planCracks();
+    }
+    if (s.over) {
+      const since = s.t - s.overAt;
+      while (crackShown < cracks.length && since >= .25 + crackShown * .1) {
+        const c = cracks[crackShown++], cx = Math.cos(c.a), cy = Math.sin(c.a);
+        snd.crack(cx * .7);
+        for (let q = 0; q < 5; q++) { const sp = .3 + Math.random() * .7, j = (Math.random() - .5) * 2; P.add(cx, cy, (cx + j * -cy) * sp, (cy + j * cx) * sp, .3 + Math.random() * .3, 2); }
+      }
+      shake = !burst ? Math.min(1, since / BURST_AT) : 0;
+      if (!burst && since >= BURST_AT) { burst = true; s.burst(); makeFrags(); flash = 1; snd.burst(); }
+      if (!cardShown && since >= CARD_AT) { cardShown = true; $('dSpill').textContent = s.spilled.toLocaleString('en-US'); $('done').hidden = false; snd.finish(); }
+    }
+    for (const f of frags) { f.vy += 2.6 * dt; f.dx += f.vx * dt; f.dy += f.vy * dt; f.rot += f.vr * dt; }
+  } else rate *= .9;
+  P.update(live ? dt : 0);
+  ring = Math.max(0, ring - dt * .7);
+  flash = Math.max(0, flash - dt * 2.5);
+  hitGlow = Math.max(0, hitGlow - dt * 3);
+  squeeze = Math.max(0, squeeze - dt * 2.5);
+  if (s.over) banner = Math.max(0, banner - dt * .16);
+
+  snd.frame(dt, s, live);
+  draw();
+  hud();
+  requestAnimationFrame(frame);
+}
+
+/* ================= Drawing ================= */
+const C_RIM = '#2c3048', C_RIM2 = '#1b1e2e', C_PART = '#a3a8c8', C_PART2 = '#8f94b6', C_EDGE = 'rgba(240,242,255,.85)';
+function draw() {
+  const s = sim, S = view.S, k = S / 400;
+  const j = !reduce && shake > 0 && !burst ? shake * shake * 4 * k : 0;
+  const cx = view.cx + (Math.random() - .5) * j, cy = view.cy + (Math.random() - .5) * j;
+  const rp = s.r * S;
+  if (rp !== sprR) { spr = makeSprites(rp); sprR = rp; }
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, Hh);
+
+  // soft backdrop glow that warms up as the circle fills
+  const fill = Math.min(1, (s.over ? s.final : s.n) / s.OVER);
+  const bg = ctx.createRadialGradient(cx, cy, S * .2, cx, cy, S * 1.5);
+  bg.addColorStop(0, `rgba(${80 + 120 * fill},${70 - 30 * fill},${110 - 70 * fill},${.08 + .1 * fill})`); bg.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, Hh);
+  ctx.fillStyle = '#050508'; ctx.beginPath(); ctx.arc(cx, cy, S, 0, TAU); ctx.fill();
+
+  // balls that spilled out fall behind the machine
+  const px = s.px, py = s.py, col = s.col, es = s.es, fl = s.fl, n = s.n;
+  for (let i = 0; i < n; i++) if (es[i]) { const b = spr[col[i]]; ctx.drawImage(b.base, cx + px[i] * S - b.half, cy + py[i] * S - b.half); }
+  const st = s.st, rho = s.rho, sd = s.sd;
+  for (let i = 0; i < n; i++) if (!es[i] && !st[i]) { const b = spr[col[i]]; ctx.drawImage(b.base, cx + px[i] * S - b.half, cy + py[i] * S - b.half); }
+  // balls caught in a closing gap get pressed flat (and bulge along the seam)
+  for (let i = 0; i < n; i++) {
+    if (!st[i] || es[i]) continue;
+    const g = s.gapOf(sd[i]), a = sd[i] * (s.PHI - g / 2), sq = Math.max(.14, Math.min(1, g * rho[i] / (2 * s.r)));
+    const sx = sq, sy = Math.min(1.8, 1 / Math.sqrt(sq)), ca = Math.cos(a), sa = Math.sin(a), b = spr[col[i]];
+    ctx.setTransform(ca * sx, sa * sx, -sa * sy, ca * sy, cx + px[i] * S, cy + py[i] * S);
+    ctx.drawImage(b.base, -b.half, -b.half);
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+
+  // fixed wedges
+  const PX = cx + s.PX * S, PY = cy + s.PY * S, phi = s.PHI;
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, cy, S, 0, TAU); ctx.clip();
+  ctx.lineJoin = 'round';
+  for (const sd of [-1, 1]) {
+    const dx = sd * Math.sin(phi), dy = -Math.cos(phi);
+    const b2 = 2 * s.PY * dy, c2 = s.PY * s.PY - 1, t = (-b2 + Math.sqrt(b2 * b2 - 4 * c2)) / 2;
+    const ex = dx * t, ey = s.PY + dy * t, ang = Math.atan2(ey, ex);
+    const g = ctx.createLinearGradient(PX, PY, cx + ex * S, cy + ey * S);
+    g.addColorStop(0, C_PART); g.addColorStop(1, C_PART2);
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.moveTo(PX, PY); ctx.lineTo(cx + ex * S, cy + ey * S);
+    ctx.arc(cx, cy, S * 1.1, ang, Math.PI / 2, sd < 0); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = C_EDGE; ctx.lineWidth = Math.max(1, 1.6 * k);
+    ctx.beginPath(); ctx.moveTo(PX, PY); ctx.lineTo(cx + ex * S, cy + ey * S); ctx.stroke();
+    // panel lines and rivets
+    ctx.strokeStyle = 'rgba(60,64,90,.45)'; ctx.lineWidth = Math.max(1, 1.2 * k);
+    const nx = sd * Math.cos(phi), ny = Math.sin(phi); // into the wedge
+    const lx = (u, v) => PX + (dx * u + nx * v) * S, ly = (u, v) => PY + (dy * u + ny * v) * S;
+    ctx.beginPath(); ctx.moveTo(lx(.55, .16), ly(.55, .16)); ctx.lineTo(lx(.85, .16), ly(.85, .16)); ctx.stroke();
+    ctx.fillStyle = 'rgba(60,64,90,.6)';
+    for (const [u, v] of [[.4, .05], [1.12, .05], [.7, .2], [1.05, .2]]) { ctx.beginPath(); ctx.arc(lx(u, v), ly(u, v), 1.6 * k, 0, TAU); ctx.fill(); }
+  }
+  // dome over the pivot
+  ctx.fillStyle = '#7d82a3';
+  ctx.beginPath(); ctx.arc(PX, PY, s.HUB * S, Math.PI, 0); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = C_EDGE; ctx.lineWidth = Math.max(1, 1.6 * k);
+  ctx.beginPath(); ctx.arc(PX, PY, s.HUB * S, Math.PI, 0); ctx.stroke();
+  ctx.restore();
+
+  // paddle
+  ctx.save(); ctx.translate(PX, PY); ctx.rotate(s.th);
+  const L = s.PL * S, w0 = s.W0 * S, w1 = s.W1 * S;
+  const pg = ctx.createLinearGradient(-w1, 0, w1, 0);
+  pg.addColorStop(0, '#bfc3df'); pg.addColorStop(.5, '#d6d9ee'); pg.addColorStop(1, '#a9aed0');
+  ctx.fillStyle = pg;
+  ctx.beginPath(); ctx.moveTo(-w0 - 1, 0); ctx.lineTo(-w1, -L); ctx.quadraticCurveTo(0, -L - w1 * .07, w1, -L); ctx.lineTo(w0 + 1, 0); ctx.closePath(); ctx.fill();
+  const pgw = Math.max(hitGlow * .25, squeeze * .4);
+  if (pgw > 0) { ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = `rgba(255,210,150,${pgw})`; ctx.fill(); ctx.globalCompositeOperation = 'source-over'; }
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(1, 1.8 * k); ctx.stroke();
+  ctx.strokeStyle = 'rgba(70,74,104,.5)'; ctx.lineWidth = Math.max(1, 1.4 * k);
+  for (let q = 1; q <= 6; q++) { const u = .25 + q * .12, hw = (s.W0 + (s.W1 - s.W0) * u / s.PL) * S * .45; ctx.beginPath(); ctx.moveTo(-hw, -u * S); ctx.lineTo(hw * .2, -u * S - 2 * k); ctx.stroke(); }
+  ctx.beginPath(); ctx.arc(0, -L * .93, 4 * k, 0, TAU); ctx.stroke();
+  ctx.restore();
+  // pivot
+  ctx.fillStyle = '#0b0b10'; ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(1, 2 * k);
+  ctx.beginPath(); ctx.arc(PX, PY, 7 * k, 0, TAU); ctx.fill(); ctx.stroke();
+
+  // glow on brand new copies + particles
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < n; i++) {
+    const f = fl[i];
+    if (f > .02 && !es[i]) { const b = spr[col[i]]; ctx.globalAlpha = f > 1 ? 1 : f; ctx.drawImage(b.hot, cx + px[i] * S - b.hhalf, cy + py[i] * S - b.hhalf); }
+  }
+  ctx.lineWidth = Math.max(1, 1.6 * k);
+  for (let i = 0; i < P.n; i++) {
+    const life = P.l[i] / P.ml[i], kd = P.k[i];
+    const x = cx + P.x[i] * S, y = cy + P.y[i] * S;
+    ctx.globalAlpha = life;
+    ctx.strokeStyle = kd === 2 ? '#ffffff' : kd >= 3 ? palCss(kd - 3) : '#ffd28a';
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - P.vx[i] * S * .03, y - P.vy[i] * S * .03); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  if (ring > 0) {
+    ctx.strokeStyle = `rgba(255,80,60,${ring * .7})`;
+    ctx.lineWidth = (2 + (1 - ring) * 30) * k;
+    ctx.beginPath(); ctx.arc(cx, cy, S * (1.04 + (1 - ring) * .14), 0, TAU); ctx.stroke();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+
+  // segmented rim
+  const RW = 22 * k, RS = S + RW / 2, warn = s.over && !burst ? (Math.sin(s.t * 30) > 0 ? 1 : 0) : 0;
+  const segs = 72, open = burst ? s.LID : -1;
+  ctx.lineCap = 'butt';
+  for (let q = 0; q < segs; q++) {
+    const a0 = q / segs * TAU, a1 = (q + 1) / segs * TAU, am = (a0 + a1) / 2;
+    if (open > 0) { let da = Math.abs(((am + Math.PI / 2) % TAU + TAU) % TAU); if (da > Math.PI) da = TAU - da; if (da < open) continue; }
+    ctx.strokeStyle = warn ? '#5a2430' : q % 2 ? C_RIM : '#30354f';
+    ctx.lineWidth = RW;
+    ctx.beginPath(); ctx.arc(cx, cy, RS, a0 + .004, a1 - .004); ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(150,160,210,.25)'; ctx.lineWidth = Math.max(1, 1.2 * k);
+  if (open > 0) { ctx.beginPath(); ctx.arc(cx, cy, S + .5, -Math.PI / 2 + open, -Math.PI / 2 - open + TAU); ctx.stroke(); }
+  else { ctx.beginPath(); ctx.arc(cx, cy, S + .5, 0, TAU); ctx.stroke(); }
+  // cracks before it bursts
+  if (crackShown && !burst) {
+    ctx.globalCompositeOperation = 'lighter';
+    for (let c = 0; c < crackShown; c++) {
+      const { a, pts } = cracks[c], ca = Math.cos(a), sa = Math.sin(a);
+      ctx.beginPath();
+      pts.forEach(([rr, tt], q) => { const X = cx + (ca * rr - sa * tt) * S, Y = cy + (sa * rr + ca * tt) * S; q ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); });
+      ctx.strokeStyle = 'rgba(255,90,70,.55)'; ctx.lineWidth = 7 * k; ctx.stroke();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(1, 1.8 * k); ctx.stroke();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  // flying lid pieces
+  for (const f of frags) {
+    ctx.save();
+    ctx.translate(cx + (f.mx * RS / S + f.dx) * S, cy + (f.my * RS / S + f.dy) * S);
+    ctx.rotate(f.rot); ctx.translate(-f.mx * RS, -f.my * RS);
+    ctx.strokeStyle = C_RIM; ctx.lineWidth = RW;
+    ctx.beginPath(); ctx.arc(0, 0, RS, f.a0 + .01, f.a1 - .01); ctx.stroke();
+    ctx.strokeStyle = 'rgba(150,160,210,.35)'; ctx.lineWidth = Math.max(1, 1.2 * k);
+    ctx.beginPath(); ctx.arc(0, 0, S + .5, f.a0 + .01, f.a1 - .01); ctx.stroke();
+    ctx.restore();
+  }
+
+  // OVERFLOW banner
+  if (banner > 0) {
+    const a = Math.min(1, banner * 3), sc = 1 + (1 - Math.min(1, (1 - banner) * 8)) * .4;
+    ctx.save();
+    ctx.translate(cx, cy - S * .38); ctx.scale(sc, sc);
+    ctx.globalAlpha = a;
+    ctx.font = `800 ${Math.round(58 * k)}px Sora, system-ui, sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round'; ctx.lineWidth = 9 * k; ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.strokeText('OVERFLOW!', 0, 0);
+    ctx.shadowColor = 'rgba(255,40,30,.9)'; ctx.shadowBlur = 24 * k;
+    ctx.fillStyle = '#ff3b30'; ctx.fillText('OVERFLOW!', 0, 0);
+    ctx.restore();
+  }
+  if (flash > 0) {
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = `rgba(255,235,225,${flash * .35})`; ctx.fillRect(0, 0, W, Hh);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+}
+
+/* ================= Wiring ================= */
+new ResizeObserver(resize).observe($('stage'));
+resize();
+hud(true);
+requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
+
+$('start').addEventListener('click', start);
+$('start').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); start(); } });
+$('bRestart').addEventListener('click', () => { snd.init(); restart(); });
+$('replay').addEventListener('click', () => { snd.init(); restart(); });
+$('bPause').addEventListener('click', () => { if (!running) return start(); paused = !paused; snd.init(); setPauseUi(); });
+$('bSound').addEventListener('click', () => {
+  snd.init(); snd.setOn(!snd.on);
+  $('bSound').setAttribute('aria-pressed', snd.on);
+  $('sWave').style.display = snd.on ? '' : 'none';
+  $('sLbl').textContent = snd.on ? 'Sound' : 'Muted';
+});
+$('bSpeed').addEventListener('click', () => {
+  speedIdx = (speedIdx + 1) % speeds.length; sim.speed = speeds[speedIdx];
+  $('spLbl').textContent = 'Paddle ' + speeds[speedIdx] + '×';
+});
+$('bHide').addEventListener('click', () => { document.body.classList.add('clean'); toast('Tap the screen to show controls'); });
+cv.addEventListener('click', () => { if (document.body.classList.contains('clean')) document.body.classList.remove('clean'); });
+window.addEventListener('keydown', e => {
+  if (e.target.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;
+  if (e.key === ' ') { e.preventDefault(); $('start').hidden ? $('bPause').click() : start(); }
+  else if (e.key === 'r' || e.key === 'R') { snd.init(); restart(); if (!running) start(); }
+  else if (e.key === 'm' || e.key === 'M') $('bSound').click();
+  else if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('clean');
+});
+window.__overflow = { sim, start, restart };
+}
+</script>
+<script>
+{
+// back to the hub with Esc, and a full screen toggle
+const d = document, el = d.documentElement, b = d.getElementById('bFull');
+const fsEl = () => d.fullscreenElement || d.webkitFullscreenElement;
+const can = el.requestFullscreen || el.webkitRequestFullscreen;
+if (!can || (d.fullscreenEnabled === false && !d.webkitFullscreenEnabled)) b.hidden = true;
+function toggleFull() {
+  if (fsEl()) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+  else { const p = (el.requestFullscreen || el.webkitRequestFullscreen).call(el); if (p && p.catch) p.catch(() => {}); }
+}
+function syncFull() {
+  const on = !!fsEl();
+  d.getElementById('fLbl').textContent = on ? 'Exit full' : 'Full screen';
+  d.getElementById('fIcon').setAttribute('d', on ? 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5' : 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5');
+}
+b.addEventListener('click', toggleFull);
+d.addEventListener('fullscreenchange', syncFull);
+d.addEventListener('webkitfullscreenchange', syncFull);
+addEventListener('keydown', e => {
+  if (e.key === 'f' || e.key === 'F') toggleFull();
+  else if (e.key === 'Escape' && !fsEl() && parent !== window) parent.postMessage('close-sim', '*');
+});
+}
+</script>
+</body>
+</html>

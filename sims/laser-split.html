@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Laser split simulation</title>
+<meta name="claude:search" content="An oddly satisfying physics simulation: a spinning laser blade sits in the middle of a big white circle, and every ball it cuts splits into two until the circle is completely full, then the circle cracks and shatters and the balls spill out. It plays generated sound effects, shows a live ball counter, fill percentage, time and splits per second, and works on phones and computers. Similar to the ball-splitting and bouncing-ball simulations popular in short videos and reels.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--ink:#f4f4f6;--mute:#8b8b98;--accent:#ff3344;--ball:#ff3344;--panel:#111116;--line:#26262f}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;background:#000;color:var(--ink);font-family:Sora,system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+#app{position:fixed;inset:0;display:grid;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto;grid-template-areas:"head" "stage" "stats" "ctrl"}
+#head{grid-area:head;padding:16px 20px 0}
+#stage{grid-area:stage;position:relative;overflow:hidden}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:manipulation}
+#stats{grid-area:stats;padding:2px 20px 8px}
+#ctrl{grid-area:ctrl;display:flex;gap:8px;padding:6px 14px 14px;justify-content:center}
+.num{font-size:13px;font-weight:600;color:var(--accent);letter-spacing:.02em}
+.num span{color:var(--mute);font-weight:400}
+h1{margin:6px 0 0;font-size:clamp(21px,5.8vw,30px);line-height:1.1;font-weight:800;max-width:16em}
+h1 em{font-style:normal;color:var(--accent);text-transform:uppercase}
+.count{display:flex;align-items:baseline;gap:8px;font-weight:600;color:#d8d8de;font-size:clamp(18px,5vw,24px)}
+.count b{color:var(--ball);font-weight:800;font-variant-numeric:tabular-nums;transition:color .4s}
+.bar{height:4px;background:#1c1c23;border-radius:4px;margin:8px 0 10px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--ball);border-radius:4px;transition:background .4s}
+dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0}
+dl div{display:flex;flex-direction:column;gap:2px}
+dt{font-size:11px;color:var(--mute)}
+dd{margin:0;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+button{font:600 12px/1.1 Sora,system-ui,sans-serif;color:#e6e6ea;background:var(--panel);border:1px solid var(--line);border-radius:12px;min-height:46px;padding:6px 12px;display:flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;touch-action:manipulation}
+button:hover{background:#18181f}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+button[aria-pressed=false]{color:var(--mute)}
+#ctrl button{flex:1 1 0;max-width:120px}
+@media (max-width:460px){#ctrl{gap:6px;padding:4px 10px 12px}#ctrl button{flex-direction:column;gap:4px;font-size:11px;padding:6px 4px;min-height:52px}}
+@media (min-aspect-ratio:6/5){
+  #app{grid-template-columns:clamp(270px,33vw,460px) minmax(0,1fr);grid-template-rows:1fr auto auto auto 1fr;grid-template-areas:". stage" "head stage" "stats stage" "ctrl stage" ". stage"}
+  #head,#stats,#ctrl{padding-left:clamp(20px,5vw,80px);padding-right:8px}
+  #head{padding-top:0}
+  h1{font-size:clamp(24px,2.7vw,40px)}
+  .count{font-size:clamp(20px,1.9vw,28px);margin-top:14px}
+  dl{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;max-width:300px}
+  dd{font-size:17px}
+  #ctrl{justify-content:flex-start;flex-wrap:wrap;padding-top:14px}
+  #ctrl button{flex:0 0 auto;max-width:none}
+}
+@media (min-aspect-ratio:6/5) and (max-height:520px){#ctrl button{min-height:40px;padding:4px 10px}h1{font-size:22px}.count{margin-top:6px}}
+body.clean #ctrl{display:none}
+.ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;z-index:5}
+#start{position:fixed;background:radial-gradient(circle at 50% 55%,rgba(0,0,0,.25),rgba(0,0,0,.78));cursor:pointer}
+#go{width:96px;height:96px;border-radius:50%;background:var(--accent);border:0;box-shadow:0 0 0 10px rgba(255,51,68,.18),0 0 60px rgba(255,51,68,.55)}
+#go svg{width:38px;height:38px;fill:#fff;stroke:none;margin-left:6px}
+#start .t{margin:14px 0 0;font-size:22px;font-weight:800}
+#start .s{margin:0;color:#b9b9c4;font-size:14px}
+#done{pointer-events:none}
+#done .card{pointer-events:auto;background:rgba(10,10,14,.82);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border:1px solid #2c2c36;border-radius:20px;padding:22px 26px;text-align:center;min-width:240px;animation:pop .5s cubic-bezier(.2,1.4,.4,1)}
+#done .k{margin:0;font-size:13px;font-weight:600;color:var(--ball)}
+#done .big{margin:6px 0 2px;font-size:34px;font-weight:800;font-variant-numeric:tabular-nums}
+#done .s{margin:0 0 16px;color:#b9b9c4;font-size:14px}
+#done button{margin:0 auto;background:var(--accent);border:0;color:#fff;font-size:14px;padding:0 22px}
+@keyframes pop{from{transform:scale(.8);opacity:0}to{transform:none;opacity:1}}
+#toast{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);background:rgba(20,20,26,.9);border:1px solid #2c2c36;color:#ddd;font-size:13px;padding:8px 14px;border-radius:20px;opacity:0;transition:opacity .3s;pointer-events:none;white-space:nowrap;z-index:6}
+#toast.on{opacity:1}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){#done .card{animation:none}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="head">
+    <div class="num" id="simNum">01 <span>— Laser split</span></div>
+    <h1 id="title">Every ball the <em>laser blade</em> cuts splits in 2</h1>
+  </header>
+  <div id="stage">
+    <canvas id="cv" aria-label="Simulation: a spinning laser blade splits balls inside a circle"></canvas>
+    <div id="done" class="ov" hidden>
+      <div class="card">
+        <p class="k">Circle full, then shattered</p>
+        <p class="big"><span id="dBalls">0</span> balls</p>
+        <p class="s">in <span id="dTime">0:00</span> · <span id="dGen">0</span> doublings</p>
+        <button id="replay" type="button">Replay</button>
+      </div>
+    </div>
+    <div id="toast"></div>
+  </div>
+  <section id="stats" aria-live="off">
+    <div class="count">Balls: <b id="sBalls">0</b></div>
+    <div class="bar"><i id="sBar"></i></div>
+    <dl>
+      <div><dt>Fill</dt><dd id="sFill">0%</dd></div>
+      <div><dt>Time</dt><dd id="sTime">0:00.0</dd></div>
+      <div><dt>Splits/s</dt><dd id="sRate">0</dd></div>
+      <div><dt>Doublings</dt><dd id="sGen">0</dd></div>
+    </dl>
+  </section>
+  <nav id="ctrl" aria-label="Controls">
+    <button id="bRestart" type="button" title="Restart (R)"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg><span>Restart</span></button>
+    <button id="bPause" type="button" title="Pause (Space)"><svg viewBox="0 0 24 24"><path id="pIcon" d="M8 5v14M16 5v14"/></svg><span id="pLbl">Pause</span></button>
+    <button id="bSound" type="button" aria-pressed="true" title="Sound (M)"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path id="sWave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg><span id="sLbl">Sound</span></button>
+    <button id="bSpeed" type="button" title="Blade speed"><svg viewBox="0 0 24 24"><path d="M12 13l4-4"/><path d="M4.6 18a9 9 0 1 1 14.8 0"/></svg><span id="spLbl">Blade 1×</span></button>
+    <button id="bHide" type="button" title="Hide controls (H)"><svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 6.1A10 10 0 0 1 12 6c5 0 9 6 9 6a17 17 0 0 1-3 3.6M6.6 7.6C4.3 9.2 3 12 3 12s4 6 9 6c1.4 0 2.7-.4 3.9-1"/></svg><span>Hide</span></button>
+    <button id="bFull" type="button" title="Full screen (F)"><svg viewBox="0 0 24 24"><path id="fIcon" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><span id="fLbl">Full screen</span></button>
+  </nav>
+</div>
+<div id="start" class="ov" role="button" tabindex="0" aria-label="Tap to start">
+  <button id="go" type="button" aria-label="Start"><svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg></button>
+  <p class="t">Tap to start</p>
+  <p class="s">Turn your sound on for the full effect</p>
+</div>
+<script>
+{
+const $ = id => document.getElementById(id);
+const TAU = Math.PI * 2;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ================= Sound (Web Audio, all generated in code) ================= */
+const snd = {
+  ctx: null, on: true, tokens: 6,
+  init() {
+    if (this.ctx) { if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    let c; try { c = new AC(); } catch (e) { return; }
+    this.ctx = c;
+    const comp = c.createDynamicsCompressor();
+    comp.threshold.value = -20; comp.knee.value = 10; comp.ratio.value = 8; comp.attack.value = 0.002; comp.release.value = 0.15;
+    const m = this.master = c.createGain();
+    m.gain.value = this.on ? 0.85 : 0;
+    m.connect(comp); comp.connect(c.destination);
+    const nb = c.createBuffer(1, c.sampleRate, c.sampleRate), d = nb.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    this.nb = nb;
+    // blade hum
+    const hf = this.humF = c.createBiquadFilter(); hf.type = 'lowpass'; hf.frequency.value = 380; hf.Q.value = 3;
+    const hg = this.humG = c.createGain(); hg.gain.value = 0;
+    hf.connect(hg); hg.connect(m);
+    [[55, 'sawtooth', .5], [55.8, 'sawtooth', .5], [110, 'sine', .7], [165.4, 'sine', .25]].forEach(([f, t, v]) => {
+      const o = c.createOscillator(); o.type = t; o.frequency.value = f;
+      const g = c.createGain(); g.gain.value = v; o.connect(g); g.connect(hf); o.start();
+    });
+    // sizzle while cutting through many balls
+    const sz = c.createBufferSource(); sz.buffer = nb; sz.loop = true;
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 3800; bp.Q.value = .7;
+    const sg = this.szG = c.createGain(); sg.gain.value = 0;
+    sz.connect(bp); bp.connect(sg); sg.connect(m); sz.start();
+    if (c.state !== 'running') c.resume().catch(() => {});
+  },
+  setOn(v) { this.on = v; if (this.ctx) this.master.gain.setTargetAtTime(v ? .85 : 0, this.ctx.currentTime, .03); },
+  out(node, pan) {
+    const c = this.ctx;
+    if (c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = pan; node.connect(p); p.connect(this.master); }
+    else node.connect(this.master);
+  },
+  pop(freq, vol, pan, delay) {
+    const c = this.ctx, t = c.currentTime + delay;
+    const o = c.createOscillator(); o.type = 'triangle';
+    o.frequency.setValueAtTime(freq * 1.7, t); o.frequency.exponentialRampToValueAtTime(freq, t + .035);
+    const g = c.createGain();
+    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .004); g.gain.exponentialRampToValueAtTime(.0001, t + .17);
+    o.connect(g); this.out(g, pan); o.start(t); o.stop(t + .19);
+  },
+  tick(v, pan) {
+    const c = this.ctx, t = c.currentTime;
+    const o = c.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(1500, t); o.frequency.exponentialRampToValueAtTime(700, t + .05);
+    const g = c.createGain();
+    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(Math.min(.16, v * .08), t + .003); g.gain.exponentialRampToValueAtTime(.0001, t + .07);
+    o.connect(g); this.out(g, pan); o.start(t); o.stop(t + .08);
+  },
+  finish() {
+    const c = this.ctx; if (!c) return;
+    [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
+      const t = c.currentTime + i * .085;
+      const o = c.createOscillator(); o.type = i % 2 ? 'triangle' : 'sine'; o.frequency.value = f;
+      const g = c.createGain();
+      g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.16, t + .01); g.gain.exponentialRampToValueAtTime(.0001, t + 1.9);
+      o.connect(g); g.connect(this.master); o.start(t); o.stop(t + 2);
+    });
+  },
+  noise(t, dur, type, freq, q, vol, pan) {
+    const c = this.ctx, src = c.createBufferSource(); src.buffer = this.nb;
+    const f = c.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+    const g = c.createGain();
+    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .004); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    src.connect(f); f.connect(g); this.out(g, pan);
+    src.start(t, Math.random() * .5); src.stop(t + dur + .02);
+  },
+  crack(pan) {
+    const c = this.ctx; if (!c) return;
+    const t = c.currentTime;
+    this.noise(t, .07, 'highpass', 2500, .7, .35, pan);
+    const o = c.createOscillator(); o.type = 'square';
+    o.frequency.setValueAtTime(2400 + Math.random() * 1200, t); o.frequency.exponentialRampToValueAtTime(300, t + .03);
+    const g = c.createGain(); g.gain.setValueAtTime(.06, t); g.gain.exponentialRampToValueAtTime(.0001, t + .04);
+    o.connect(g); this.out(g, pan); o.start(t); o.stop(t + .05);
+  },
+  shatter() {
+    const c = this.ctx; if (!c) return;
+    const t = c.currentTime;
+    this.noise(t, .9, 'highpass', 2200, .5, .5, 0);
+    this.noise(t, .35, 'lowpass', 600, .8, .45, 0);
+    const o = c.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(90, t); o.frequency.exponentialRampToValueAtTime(28, t + .6);
+    const g = c.createGain(); g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.7, t + .01); g.gain.exponentialRampToValueAtTime(.0001, t + .7);
+    o.connect(g); g.connect(this.master); o.start(t); o.stop(t + .75);
+    for (let i = 0; i < 16; i++) { // glassy tinkles as the pieces fly
+      const tt = t + .02 + Math.random() * .9, f = 1800 + Math.random() * 4200;
+      const p = c.createOscillator(); p.type = 'sine'; p.frequency.value = f;
+      const pg = c.createGain(); pg.gain.setValueAtTime(.0001, tt); pg.gain.exponentialRampToValueAtTime(.05 + Math.random() * .05, tt + .002); pg.gain.exponentialRampToValueAtTime(.0001, tt + .25 + Math.random() * .3);
+      p.connect(pg); this.out(pg, Math.random() * 1.6 - .8); p.start(tt); p.stop(tt + .6);
+    }
+    // blade powering down
+    const w = c.createOscillator(); w.type = 'sawtooth';
+    w.frequency.setValueAtTime(330, t + .1); w.frequency.exponentialRampToValueAtTime(40, t + .9);
+    const wf = c.createBiquadFilter(); wf.type = 'lowpass'; wf.frequency.value = 900;
+    const wg = c.createGain(); wg.gain.setValueAtTime(.0001, t + .1); wg.gain.exponentialRampToValueAtTime(.12, t + .15); wg.gain.exponentialRampToValueAtTime(.0001, t + .95);
+    w.connect(wf); wf.connect(wg); wg.connect(this.master); w.start(t + .1); w.stop(t + 1);
+  },
+  frame(dt, s) {
+    const c = this.ctx;
+    if (!c || c.state !== 'running') return;
+    this.tokens = Math.min(6, this.tokens + dt * 42);
+    const k = Math.min(s.splits, Math.floor(this.tokens), 4);
+    const g = Math.log2(s.n + 1);
+    for (let i = 0; i < k; i++) {
+      this.tokens--;
+      const idx = Math.min(17, Math.floor(g) + (Math.random() * 3 | 0));
+      const semi = 12 * Math.floor(idx / 5) + [0, 2, 4, 7, 9][idx % 5];
+      this.pop(261.63 * 2 ** (semi / 12), .2 / Math.sqrt(1 + i * .7), s.pans[i] || 0, i * .013);
+    }
+    for (let i = 0; i < s.ticks.length && i < 4; i += 2) this.tick(s.ticks[i], s.ticks[i + 1]);
+    const now = c.currentTime;
+    const sw = (1 + Math.sin(s.ang)) / 2;
+    this.humG.gain.setTargetAtTime(s.live ? .045 + .035 * sw + .05 * s.heat : 0, now, .05);
+    this.humF.frequency.setTargetAtTime(240 + 300 * sw + 1800 * s.heat, now, .05);
+    this.szG.gain.setTargetAtTime(s.live ? Math.min(.16, s.rate / 450 * .16) : 0, now, .08);
+  }
+};
+
+/* ================= Simulation 01: laser split ================= */
+const H = 1 / 240; // fixed physics step
+function LaserSplit() {
+  const R = 1, r = 0.019, HUB = 0.125, BW = 0.009, G = 2.4, D = 2 * r, D2 = D * D;
+  const RR = R - r, HR = HUB + r;
+  const AREA = Math.PI * (RR * RR - HR * HR);
+  const MAX = Math.floor(0.96 * AREA / (Math.PI * r * r));
+  const CAP = MAX + 8;
+  const px = new Float32Array(CAP), py = new Float32Array(CAP), ox = new Float32Array(CAP), oy = new Float32Array(CAP);
+  const cd = new Float32Array(CAP), fl = new Float32Array(CAP);
+  const OFF = 1.06, CELL = D, GN = Math.ceil(2 * OFF / CELL) + 1, NC = GN * GN;
+  const cs = new Int32Array(NC + 1), cur = new Int32Array(NC), ci = new Int32Array(CAP), srt = new Int32Array(CAP);
+  const BASE = TAU / 2.6;
+  const S = { R, r, HUB, BW, MAX, px, py, fl, n: 0, ang: -2.2, t: 0, speed: 1, done: false, doneAt: 0, final: 0, broken: false, gf: 1, splits: 0, ev: [], ticks: [] };
+
+  function add(x, y, vx, vy) { const i = S.n++; px[i] = x; py[i] = y; ox[i] = x - vx * H; oy[i] = y - vy * H; cd[i] = 0; fl[i] = 0; }
+  S.reset = () => { S.n = 0; S.t = 0; S.gf = 1; S.done = false; S.broken = false; S.final = 0; S.doneAt = 0; S.splits = 0; S.ev.length = 0; S.ticks.length = 0; add(0.36, -0.64, -0.12, 0); };
+  S.breakOpen = () => {
+    S.broken = true; S.gf = 1.15;
+    for (let i = 0; i < S.n; i++) {
+      const x = px[i], y = py[i], d = Math.hypot(x, y) || 1e-6;
+      const sp = (.35 + .75 * d) * (.8 + Math.random() * .4);
+      const vx = x / d * sp + (Math.random() - .5) * .25, vy = y / d * sp - .35 + (Math.random() - .5) * .25;
+      ox[i] -= vx * H; oy[i] -= vy * H;
+    }
+  };
+  S.idle = dt => { S.ang = (S.ang + BASE * .45 * dt) % TAU; };
+
+  function pair(i, j) {
+    const dx = px[j] - px[i], dy = py[j] - py[i], d2 = dx * dx + dy * dy;
+    if (d2 >= D2) return;
+    if (d2 < 1e-12) { px[j] += (Math.random() - .5) * r * .2; py[j] += (Math.random() - .5) * r * .2; return; }
+    const d = Math.sqrt(d2), k = (D - d) * .5 / d, cx = dx * k, cy = dy * k;
+    px[i] -= cx; py[i] -= cy; px[j] += cx; py[j] += cy;
+    // carry only part of the push into velocity, so freshly split balls spread instead of exploding
+    ox[i] -= cx * .35; oy[i] -= cy * .35; ox[j] += cx * .35; oy[j] += cy * .35;
+  }
+  function collide(n) {
+    cs.fill(0);
+    const br = S.broken;
+    for (let i = 0; i < n; i++) {
+      if (br && px[i] * px[i] + py[i] * py[i] > 1.03) { ci[i] = -1; continue; }
+      let cx = ((px[i] + OFF) / CELL) | 0, cy = ((py[i] + OFF) / CELL) | 0;
+      if (cx < 0) cx = 0; else if (cx >= GN) cx = GN - 1;
+      if (cy < 0) cy = 0; else if (cy >= GN) cy = GN - 1;
+      const c = cy * GN + cx; ci[i] = c; cs[c + 1]++;
+    }
+    for (let c = 0; c < NC; c++) cs[c + 1] += cs[c];
+    cur.set(cs.subarray(0, NC));
+    for (let i = 0; i < n; i++) if (ci[i] >= 0) srt[cur[ci[i]]++] = i;
+    for (let cy = 0; cy < GN; cy++) for (let cx = 0; cx < GN; cx++) {
+      const c = cy * GN + cx, a0 = cs[c], a1 = cs[c + 1];
+      if (a0 === a1) continue;
+      for (let a = a0; a < a1; a++) {
+        const i = srt[a];
+        for (let b = a + 1; b < a1; b++) pair(i, srt[b]);
+        if (cx + 1 < GN) { const c2 = c + 1; for (let b = cs[c2], e = cs[c2 + 1]; b < e; b++) pair(i, srt[b]); }
+        if (cy + 1 < GN) {
+          const c3 = c + GN;
+          if (cx > 0) for (let b = cs[c3 - 1], e = cs[c3]; b < e; b++) pair(i, srt[b]);
+          for (let b = cs[c3], e = cs[c3 + 1]; b < e; b++) pair(i, srt[b]);
+          if (cx + 1 < GN) for (let b = cs[c3 + 1], e = cs[c3 + 2]; b < e; b++) pair(i, srt[b]);
+        }
+      }
+    }
+  }
+  function bounds(n, h) {
+    for (let i = 0; i < n; i++) {
+      const x = px[i], y = py[i], d2 = x * x + y * y;
+      if (d2 > RR * RR && !S.broken) {
+        const d = Math.sqrt(d2), nx = x / d, ny = y / d;
+        const vx = x - ox[i], vy = y - oy[i], vn = vx * nx + vy * ny;
+        px[i] = nx * RR; py[i] = ny * RR;
+        if (vn > 0) {
+          const sp = vn / h, e = sp > .3 ? .55 : 0;
+          const tx = (vx - vn * nx) * .996, ty = (vy - vn * ny) * .996;
+          ox[i] = px[i] - (tx - e * vn * nx); oy[i] = py[i] - (ty - e * vn * ny);
+          if (sp > .5 && S.n <= 48 && S.ticks.length < 8) S.ticks.push(sp, nx * .7);
+        } else { ox[i] = px[i] - vx; oy[i] = py[i] - vy; }
+      } else if (d2 < HR * HR) {
+        const d = Math.sqrt(d2) || 1e-6, nx = x / d, ny = y / d;
+        const vx = x - ox[i], vy = y - oy[i], vn = vx * nx + vy * ny;
+        px[i] = nx * HR; py[i] = ny * HR;
+        if (vn < 0) {
+          const e = -vn / h > .3 ? .5 : 0;
+          const tx = vx - vn * nx, ty = vy - vn * ny;
+          ox[i] = px[i] - (tx - e * vn * nx); oy[i] = py[i] - (ty - e * vn * ny);
+        } else { ox[i] = px[i] - vx; oy[i] = py[i] - vy; }
+      }
+    }
+  }
+  function split(i, s, nx, ny, om, h) {
+    const j = S.n++;
+    const x = px[i], y = py[i], vx = x - ox[i], vy = y - oy[i];
+    const sep = r * .5, kick = om * s * .3 * h, push = .35 * h;
+    px[i] = x + nx * sep; py[i] = y + ny * sep; px[j] = x - nx * sep; py[j] = y - ny * sep;
+    ox[i] = px[i] - (vx + nx * (kick + push)); oy[i] = py[i] - (vy + ny * (kick + push));
+    ox[j] = px[j] - (vx + nx * (kick - push)); oy[j] = py[j] - (vy + ny * (kick - push));
+    cd[i] = cd[j] = .42; fl[i] = fl[j] = 1;
+    S.splits++;
+    if (S.ev.length < 400) S.ev.push(x, y);
+    if (S.n >= MAX) { S.done = true; S.doneAt = S.t; S.final = S.n; }
+  }
+  S.step = h => {
+    const n = S.n;
+    S.t += h;
+    const om = BASE * S.speed;
+    S.ang = (S.ang + om * h) % TAU;
+    if (S.done && !S.broken && S.gf > .1) S.gf -= h * .6; // once full, gravity eases off so the balls spread into every gap
+    const gh = G * S.gf * h * h;
+    for (let i = 0; i < n; i++) {
+      const x = px[i], y = py[i];
+      const vx = (x - ox[i]) * .998, vy = (y - oy[i]) * .998;
+      ox[i] = x; oy[i] = y; px[i] = x + vx; py[i] = y + vy + gh;
+      if (cd[i] > 0) cd[i] -= h;
+      if (fl[i] > 0) fl[i] -= h * 2.2;
+    }
+    collide(n);
+    bounds(n, h);
+    if (S.broken) {
+      for (let i = 0; i < S.n; i++) {
+        if (py[i] > 4 || px[i] > 4 || px[i] < -4) {
+          const j = --S.n;
+          px[i] = px[j]; py[i] = py[j]; ox[i] = ox[j]; oy[i] = oy[j]; cd[i] = cd[j]; fl[i] = fl[j]; i--;
+        }
+      }
+    }
+    if (S.done) return;
+    const bx = Math.cos(S.ang), by = Math.sin(S.ang), nx = -by, ny = bx, lim = r + BW;
+    for (let i = 0; i < n; i++) {
+      if (cd[i] > 0) continue;
+      const x = px[i], y = py[i], s = x * bx + y * by;
+      if (s < HUB || s > R) continue;
+      const q = x * nx + y * ny;
+      if (q > lim || q < -lim) continue;
+      split(i, s, nx, ny, om, h);
+      if (S.done) break;
+    }
+  };
+  return S;
+}
+
+const SIMS = [
+  { id: 'laser-split', num: '01', name: 'Laser split', title: 'Every ball the <em>laser blade</em> cuts splits in 2', make: LaserSplit }
+];
+
+/* ================= Particles ================= */
+const P = {
+  N: 700, n: 0,
+  x: new Float32Array(700), y: new Float32Array(700), vx: new Float32Array(700), vy: new Float32Array(700),
+  l: new Float32Array(700), ml: new Float32Array(700), k: new Uint8Array(700),
+  add(x, y, vx, vy, life, kind) {
+    if (this.n >= this.N) return;
+    const i = this.n++;
+    this.x[i] = x; this.y[i] = y; this.vx[i] = vx; this.vy[i] = vy; this.l[i] = life; this.ml[i] = life; this.k[i] = kind;
+  },
+  update(dt) {
+    for (let i = 0; i < this.n; i++) {
+      this.l[i] -= dt;
+      if (this.l[i] <= 0) {
+        const j = --this.n;
+        this.x[i] = this.x[j]; this.y[i] = this.y[j]; this.vx[i] = this.vx[j]; this.vy[i] = this.vy[j];
+        this.l[i] = this.l[j]; this.ml[i] = this.ml[j]; this.k[i] = this.k[j];
+        i--; continue;
+      }
+      this.x[i] += this.vx[i] * dt; this.y[i] += this.vy[i] * dt;
+      this.vy[i] += 1.8 * dt; this.vx[i] *= .985; this.vy[i] *= .985;
+    }
+  }
+};
+
+/* ================= Engine ================= */
+const cv = $('cv'), ctx = cv.getContext('2d', { alpha: false });
+let sim = null, simDef = SIMS[0];
+let running = false, paused = false, acc = 0, last = performance.now();
+let W = 0, Hh = 0, dpr = 1, view = { cx: 0, cy: 0, S: 1 };
+let spr = null, sprHue = -999, sprR = 0;
+let heat = 0, rate = 0, ring = 0, tipAcc = 0, doneShown = false, lastHud = '';
+// finale: the full circle cracks, then shatters into flying pieces
+let cuts = [], cracks = [], frags = [], crackShown = 0, broke = false, cardShown = false, flash = 0, shake = 0, bladeLen = 1;
+const BREAK_AT = 2.6, CARD_AT = 5.2;
+function planBreak() {
+  const K = 13, off = Math.random() * TAU;
+  cuts = []; cracks = [];
+  for (let i = 0; i < K; i++) cuts.push(off + i * TAU / K + (Math.random() - .5) * TAU / K * .5);
+  for (const a of cuts) {
+    const pts = [[1.05, 0]];
+    for (let q = 1; q <= 4; q++) pts.push([1.05 - q * .03, (q % 2 ? 1 : -1) * (.006 + Math.random() * .012)]);
+    cracks.push({ a, pts });
+  }
+  cracks.sort(() => Math.random() - .5);
+  crackShown = 0;
+}
+function makeFrags() {
+  frags = [];
+  for (let i = 0; i < cuts.length; i++) {
+    const a0 = cuts[i], a1 = cuts[(i + 1) % cuts.length] + (i + 1 === cuts.length ? TAU : 0), m = (a0 + a1) / 2;
+    const sp = .5 + Math.random() * .9;
+    frags.push({ a0, a1, mx: Math.cos(m), my: Math.sin(m), dx: 0, dy: 0, vx: Math.cos(m) * sp, vy: Math.sin(m) * sp - .55, rot: 0, vr: (Math.random() - .5) * 5 });
+  }
+  for (const a of cuts) for (let q = 0; q < 9; q++) {
+    const sp = .4 + Math.random() * 1.4, j = (Math.random() - .5) * 1.2;
+    P.add(Math.cos(a), Math.sin(a), (Math.cos(a) + j * -Math.sin(a)) * sp, (Math.sin(a) + j * Math.cos(a)) * sp - .3, .5 + Math.random() * .6, 2);
+  }
+}
+const speeds = [1, 1.5, 2, .6];
+let speedIdx = 0;
+
+function hueFor(n) { return (2 + Math.log2(Math.max(1, n)) * 31) % 360; }
+function colorFor(n, l) { return `hsl(${hueFor(n).toFixed(0)} 88% ${l}%)`; }
+
+function makeSprites(h, rp) {
+  const sz = Math.ceil(rp * 2 + 2), c = document.createElement('canvas');
+  c.width = c.height = sz;
+  const g = c.getContext('2d'), m = sz / 2;
+  const gr = g.createRadialGradient(m - rp * .35, m - rp * .35, 0, m, m, rp);
+  gr.addColorStop(0, `hsl(${h} 95% 82%)`); gr.addColorStop(.45, `hsl(${h} 88% 58%)`); gr.addColorStop(1, `hsl(${h} 85% 38%)`);
+  g.fillStyle = gr; g.beginPath(); g.arc(m, m, rp, 0, TAU); g.fill();
+  const hz = Math.ceil(rp * 5 + 2), c2 = document.createElement('canvas');
+  c2.width = c2.height = hz;
+  const g2 = c2.getContext('2d'), m2 = hz / 2;
+  const gr2 = g2.createRadialGradient(m2, m2, 0, m2, m2, rp * 2.5);
+  gr2.addColorStop(0, 'rgba(255,255,245,1)'); gr2.addColorStop(.32, 'rgba(255,200,110,.95)'); gr2.addColorStop(.55, 'rgba(255,90,40,.4)'); gr2.addColorStop(1, 'rgba(255,40,30,0)');
+  g2.fillStyle = gr2; g2.fillRect(0, 0, hz, hz);
+  return { base: c, half: sz / 2, hot: c2, hhalf: hz / 2 };
+}
+
+function resize() {
+  const st = $('stage');
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = Math.max(1, Math.round(st.clientWidth * dpr)); Hh = Math.max(1, Math.round(st.clientHeight * dpr));
+  cv.width = W; cv.height = Hh;
+  view.cx = W / 2; view.cy = Hh / 2;
+  view.S = Math.min(W, Hh) / 2 * .9;
+  sprHue = -999;
+  draw();
+}
+
+function start() {
+  snd.init();
+  $('start').hidden = true;
+  if (!running) { running = true; paused = false; }
+  setPauseUi();
+}
+function restart() {
+  sim.reset(); P.n = 0; acc = 0; heat = 0; rate = 0; ring = 0; doneShown = false;
+  cuts = []; cracks = []; frags = []; crackShown = 0; broke = false; cardShown = false; flash = 0; shake = 0; bladeLen = 1;
+  $('done').hidden = true;
+  if (running) { paused = false; setPauseUi(); }
+  hud(true);
+}
+function setPauseUi() {
+  $('pLbl').textContent = paused ? 'Play' : 'Pause';
+  $('pIcon').setAttribute('d', paused ? 'M7 5l12 7-12 7z' : 'M8 5v14M16 5v14');
+}
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2200);
+}
+
+function fmtTime(t) { const m = Math.floor(t / 60), s = t - m * 60; return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1); }
+
+function hud(force) {
+  const n = sim.done ? sim.final : sim.n, pct = Math.min(100, n / sim.MAX * 100);
+  const key = n + '|' + Math.floor(sim.t * 10) + '|' + Math.round(rate);
+  if (!force && key === lastHud) return;
+  lastHud = key;
+  $('sBalls').textContent = n.toLocaleString('en-US');
+  $('sFill').textContent = (pct >= 99.95 ? 100 : pct.toFixed(pct < 10 ? 1 : 0)) + '%';
+  $('sBar').style.width = pct + '%';
+  $('sTime').textContent = fmtTime(sim.done ? sim.doneAt : sim.t);
+  $('sRate').textContent = Math.round(rate).toLocaleString('en-US');
+  $('sGen').textContent = Math.floor(Math.log2(Math.max(1, n)));
+}
+
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  const s = sim;
+  s.ev.length = 0; s.ticks.length = 0; s.splits = 0;
+  const live = running && !paused;
+  if (live) {
+    acc += dt;
+    let k = 0;
+    while (acc >= H && k < 8) { s.step(H); acc -= H; k++; }
+    if (k === 8) acc = 0;
+  } else if (!running) s.idle(dt);
+
+  // effects from this frame's splits
+  const splits = s.splits;
+  if (live) {
+    rate = rate * .9 + (splits / Math.max(dt, 1e-3)) * .1;
+    heat = Math.max(heat * Math.pow(.02, dt), Math.min(1, splits / 25));
+    const ev = s.ev, m = ev.length / 2, every = Math.max(1, Math.ceil(m / 60));
+    for (let e = 0; e < m; e += every) {
+      const x = ev[e * 2], y = ev[e * 2 + 1];
+      for (let q = 0; q < 2; q++) {
+        const a = Math.random() * TAU, sp = .25 + Math.random() * .8;
+        P.add(x, y, Math.cos(a) * sp, Math.sin(a) * sp - .2, .25 + Math.random() * .3, q);
+      }
+    }
+    // sparks where the blade tip scrapes the rim
+    tipAcc += broke ? 0 : dt * (40 + heat * 60);
+    const bx = Math.cos(s.ang), by = Math.sin(s.ang);
+    while (tipAcc >= 1) {
+      tipAcc--;
+      const sp = .4 + Math.random() * 1.1, j = (Math.random() - .5) * .5;
+      P.add(bx * .995, by * .995, (by + j * bx) * sp - bx * .2, (-bx + j * by) * sp - by * .2, .2 + Math.random() * .35, 0);
+    }
+    if (s.done && !doneShown) {
+      doneShown = true; ring = 1; snd.finish();
+      $('dBalls').textContent = s.final.toLocaleString('en-US');
+      $('dTime').textContent = fmtTime(s.doneAt);
+      $('dGen').textContent = Math.floor(Math.log2(s.final));
+      planBreak();
+    }
+    if (s.done) {
+      const since = s.t - s.doneAt;
+      while (crackShown < cracks.length && since >= 1.5 + crackShown * .07) {
+        const c = cracks[crackShown++], cx = Math.cos(c.a), cy = Math.sin(c.a);
+        snd.crack(cx * .7);
+        for (let q = 0; q < 5; q++) { const sp = .3 + Math.random() * .7, j = (Math.random() - .5) * 2; P.add(cx, cy, (cx + j * -cy) * sp, (cy + j * cx) * sp, .3 + Math.random() * .3, 2); }
+      }
+      shake = !broke && since >= 1.5 ? Math.min(1, (since - 1.5) / 1.1) : 0;
+      if (!broke && since >= BREAK_AT) { broke = true; s.breakOpen(); makeFrags(); flash = 1; snd.shatter(); }
+      bladeLen = broke ? Math.max(0, 1 - (since - BREAK_AT) / .6) : 1;
+      if (!cardShown && since >= CARD_AT) { cardShown = true; $('done').hidden = false; }
+    }
+    for (const f of frags) { f.vy += 2.4 * dt; f.dx += f.vx * dt; f.dy += f.vy * dt; f.rot += f.vr * dt; }
+  } else { rate *= .9; heat *= .9; }
+  P.update(live ? dt : 0);
+  ring = Math.max(0, ring - dt * .7);
+  flash = Math.max(0, flash - dt * 2.5);
+
+  const pans = [];
+  for (let e = 0; e < 4 && e * 2 < s.ev.length; e++) pans.push(Math.max(-1, Math.min(1, s.ev[Math.floor(Math.random() * s.ev.length / 2) * 2] * .7)));
+  snd.frame(dt, { splits, n: s.n, ang: s.ang, heat, rate, live: live && !s.done, pans, ticks: s.ticks });
+
+  draw();
+  hud();
+  requestAnimationFrame(frame);
+}
+
+function draw() {
+  const s = sim, S = view.S, cx = view.cx, cy = view.cy;
+  const rp = s.r * S;
+  const shown = s.done ? s.final : s.n;
+  const h = Math.round(hueFor(shown));
+  if (Math.abs(h - sprHue) > 1 || rp !== sprR) {
+    spr = makeSprites(h, rp); sprHue = h; sprR = rp;
+    document.documentElement.style.setProperty('--ball', colorFor(shown, 62));
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, Hh);
+
+  // faint inner glow
+  const bg = ctx.createRadialGradient(cx, cy, S * .1, cx, cy, S);
+  bg.addColorStop(0, 'rgba(255,255,255,0.035)'); bg.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = bg; ctx.beginPath(); ctx.arc(cx, cy, S, 0, TAU); ctx.fill();
+
+  // balls
+  const px = s.px, py = s.py, fl = s.fl, n = s.n, b = spr.base, bh = spr.half;
+  for (let i = 0; i < n; i++) ctx.drawImage(b, cx + px[i] * S - bh, cy + py[i] * S - bh);
+
+  // hub + hilt
+  const k = S / 400;
+  ctx.fillStyle = 'rgba(28,28,34,.92)';
+  ctx.beginPath(); ctx.arc(cx, cy, s.HUB * S, 0, TAU); ctx.fill();
+  ctx.lineWidth = Math.max(1, 1.6 * k); ctx.strokeStyle = 'rgba(255,255,255,.38)'; ctx.stroke();
+  const bx = Math.cos(s.ang), by = Math.sin(s.ang);
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(s.ang);
+  const hw = s.HUB * S * .17, h0 = -s.HUB * S * .42, h1 = s.HUB * S * .86;
+  const hg = ctx.createLinearGradient(0, -hw, 0, hw);
+  hg.addColorStop(0, '#6d6d75'); hg.addColorStop(.35, '#e4e4ea'); hg.addColorStop(1, '#45454c');
+  ctx.fillStyle = hg; ctx.fillRect(h0, -hw, h1 - h0, hw * 2);
+  ctx.fillStyle = '#1b1b20';
+  for (let q = 0; q < 5; q++) ctx.fillRect(h0 + (h1 - h0) * (.12 + q * .1), -hw, Math.max(1, 1.4 * k), hw * 2);
+  ctx.fillStyle = '#2a2a30'; ctx.fillRect(h0, -hw * 1.25, (h1 - h0) * .1, hw * 2.5);
+  ctx.fillStyle = '#c8c8d0'; ctx.fillRect(h1 - (h1 - h0) * .1, -hw * 1.2, (h1 - h0) * .1, hw * 2.4);
+  ctx.restore();
+
+  ctx.globalCompositeOperation = 'lighter';
+  // glow on freshly split balls
+  const ho = spr.hot, hh = spr.hhalf;
+  for (let i = 0; i < n; i++) {
+    const f = fl[i];
+    if (f > .02) { ctx.globalAlpha = f > 1 ? 1 : f; ctx.drawImage(ho, cx + px[i] * S - hh, cy + py[i] * S - hh); }
+  }
+  ctx.globalAlpha = 1;
+
+  // laser blade
+  const bl = s.HUB * .86 + (s.R - s.HUB * .86) * bladeLen;
+  const x0 = cx + bx * s.HUB * S * .86, y0 = cy + by * s.HUB * S * .86, x1 = cx + bx * bl * S, y1 = cy + by * bl * S;
+  if (bladeLen > 0) {
+  ctx.lineCap = 'round';
+  const layers = [[30 + heat * 26, .07 + heat * .08, '255,60,40'], [16 + heat * 10, .16 + heat * .1, '255,40,50'], [8, .42, '255,30,45'], [4.2, .8, '255,90,90']];
+  for (const [w, a, c] of layers) {
+    ctx.strokeStyle = `rgba(${c},${a})`; ctx.lineWidth = w * k;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(255,250,250,.95)'; ctx.lineWidth = Math.max(1.2, 2.2 * k);
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  // tip flare on the rim
+  const tr = (26 + heat * 20) * k;
+  const tg = ctx.createRadialGradient(x1, y1, 0, x1, y1, tr);
+  tg.addColorStop(0, 'rgba(255,220,200,.9)'); tg.addColorStop(.3, 'rgba(255,70,50,.45)'); tg.addColorStop(1, 'rgba(255,30,30,0)');
+  ctx.fillStyle = tg; ctx.fillRect(x1 - tr, y1 - tr, tr * 2, tr * 2);
+  }
+
+  // particles
+  const pw = Math.max(1, 1.6 * k);
+  ctx.lineWidth = pw;
+  for (let i = 0; i < P.n; i++) {
+    const life = P.l[i] / P.ml[i];
+    const x = cx + P.x[i] * S, y = cy + P.y[i] * S;
+    ctx.globalAlpha = life;
+    ctx.strokeStyle = P.k[i] === 0 ? (life > .6 ? '#fff4d8' : life > .3 ? '#ffb347' : '#ff4a30') : P.k[i] === 2 ? '#ffffff' : colorFor(shown, 70);
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - P.vx[i] * S * .03, y - P.vy[i] * S * .03); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  // finish ring pulse
+  if (ring > 0) {
+    ctx.strokeStyle = `rgba(255,255,255,${ring * .6})`;
+    ctx.lineWidth = (2 + (1 - ring) * 30) * k;
+    ctx.beginPath(); ctx.arc(cx, cy, S * (1 + (1 - ring) * .12), 0, TAU); ctx.stroke();
+  }
+
+  // rim
+  ctx.globalCompositeOperation = 'source-over';
+  const RW = Math.max(1.5, 3 * k), RS = S + 1.5 * k;
+  if (!broke) {
+    const j = reduce ? 0 : shake * shake * 3.5 * k, rx = cx + (Math.random() - .5) * j, ry = cy + (Math.random() - .5) * j;
+    ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.lineWidth = 8 * k;
+    ctx.beginPath(); ctx.arc(rx, ry, RS, 0, TAU); ctx.stroke();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = RW;
+    ctx.beginPath(); ctx.arc(rx, ry, RS, 0, TAU); ctx.stroke();
+    if (crackShown) {
+      ctx.globalCompositeOperation = 'lighter';
+      for (let c = 0; c < crackShown; c++) {
+        const { a, pts } = cracks[c], ca = Math.cos(a), sa = Math.sin(a);
+        ctx.beginPath();
+        pts.forEach(([rr, tt], q) => { const X = rx + (ca * rr - sa * tt) * S, Y = ry + (sa * rr + ca * tt) * S; q ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); });
+        ctx.strokeStyle = 'rgba(255,120,90,.5)'; ctx.lineWidth = 6 * k; ctx.stroke();
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(1, 1.6 * k); ctx.stroke();
+      }
+      ctx.globalCompositeOperation = 'source-over';
+    }
+  } else {
+    ctx.lineCap = 'butt';
+    for (const f of frags) {
+      ctx.save();
+      ctx.translate(cx + (f.mx * RS / S + f.dx) * S, cy + (f.my * RS / S + f.dy) * S);
+      ctx.rotate(f.rot);
+      ctx.translate(-f.mx * RS, -f.my * RS);
+      ctx.strokeStyle = 'rgba(255,255,255,.1)'; ctx.lineWidth = 8 * k;
+      ctx.beginPath(); ctx.arc(0, 0, RS, f.a0 + .012, f.a1 - .012); ctx.stroke();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = RW;
+      ctx.beginPath(); ctx.arc(0, 0, RS, f.a0 + .012, f.a1 - .012); ctx.stroke();
+      ctx.restore();
+    }
+  }
+  if (flash > 0) {
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = `rgba(255,235,225,${flash * .4})`; ctx.fillRect(0, 0, W, Hh);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+}
+
+function loadSim() {
+  const want = location.hash.slice(1);
+  simDef = SIMS.find(d => d.id === want) || SIMS[0];
+  sim = simDef.make(); sim.reset();
+  $('simNum').innerHTML = simDef.num + ' <span>— ' + simDef.name + '</span>';
+  $('title').innerHTML = simDef.title;
+  document.title = simDef.name + ' simulation';
+  speedIdx = 0; sim.speed = 1; $('spLbl').textContent = 'Blade 1×';
+}
+
+/* ================= Wiring ================= */
+loadSim();
+new ResizeObserver(resize).observe($('stage'));
+resize();
+hud(true);
+requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
+
+$('start').addEventListener('click', start);
+$('start').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); start(); } });
+$('bRestart').addEventListener('click', () => { snd.init(); restart(); });
+$('replay').addEventListener('click', () => { snd.init(); restart(); });
+$('bPause').addEventListener('click', () => { if (!running) return start(); paused = !paused; snd.init(); setPauseUi(); });
+$('bSound').addEventListener('click', () => {
+  snd.init(); snd.setOn(!snd.on);
+  $('bSound').setAttribute('aria-pressed', snd.on);
+  $('sWave').style.display = snd.on ? '' : 'none';
+  $('sLbl').textContent = snd.on ? 'Sound' : 'Muted';
+});
+$('bSpeed').addEventListener('click', () => {
+  speedIdx = (speedIdx + 1) % speeds.length; sim.speed = speeds[speedIdx];
+  $('spLbl').textContent = 'Blade ' + speeds[speedIdx] + '×';
+});
+$('bHide').addEventListener('click', () => { document.body.classList.add('clean'); toast('Tap the screen to show controls'); });
+cv.addEventListener('click', () => { if (document.body.classList.contains('clean')) document.body.classList.remove('clean'); });
+window.addEventListener('keydown', e => {
+  if (e.target.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;
+  if (e.key === ' ') { e.preventDefault(); $('start').hidden ? $('bPause').click() : start(); }
+  else if (e.key === 'r' || e.key === 'R') { snd.init(); restart(); if (!running) start(); }
+  else if (e.key === 'm' || e.key === 'M') $('bSound').click();
+  else if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('clean');
+});
+window.addEventListener('hashchange', () => { loadSim(); restart(); });
+window.__laser = { get sim() { return sim; }, start, restart };
+}
+</script>
+<script>
+{
+// back to the hub with Esc, and a full screen toggle
+const d = document, el = d.documentElement, b = d.getElementById('bFull');
+const fsEl = () => d.fullscreenElement || d.webkitFullscreenElement;
+const can = el.requestFullscreen || el.webkitRequestFullscreen;
+if (!can || (d.fullscreenEnabled === false && !d.webkitFullscreenEnabled)) b.hidden = true;
+function toggleFull() {
+  if (fsEl()) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+  else { const p = (el.requestFullscreen || el.webkitRequestFullscreen).call(el); if (p && p.catch) p.catch(() => {}); }
+}
+function syncFull() {
+  const on = !!fsEl();
+  d.getElementById('fLbl').textContent = on ? 'Exit full' : 'Full screen';
+  d.getElementById('fIcon').setAttribute('d', on ? 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5' : 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5');
+}
+b.addEventListener('click', toggleFull);
+d.addEventListener('fullscreenchange', syncFull);
+d.addEventListener('webkitfullscreenchange', syncFull);
+addEventListener('keydown', e => {
+  if (e.key === 'f' || e.key === 'F') toggleFull();
+  else if (e.key === 'Escape' && !fsEl() && parent !== window) parent.postMessage('close-sim', '*');
+});
+}
+</script>
+</body>
+</html>

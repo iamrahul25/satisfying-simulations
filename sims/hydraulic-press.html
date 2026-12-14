@@ -1,0 +1,1137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Hydraulic press split simulation</title>
+<meta name="claude:search" content="An oddly satisfying physics simulation: a heavy hydraulic press slams down into a container of glossy colored balls, and every ball it crushes splits into 3 new ones until the container is packed, the press jams under the pressure and the container bursts open. It plays generated hydraulic, thud, crunch and clack sounds, shows a live ball counter, crush count, slams and time, and works on phones and computers. Similar to the hydraulic press and ball multiplying simulations popular in short videos and reels.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--ink:#f4f4f6;--mute:#8b8b98;--accent:#ff3b30;--ball:#ff3b30;--panel:#111116;--line:#26262f}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;background:#000;color:var(--ink);font-family:Sora,system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+#app{position:fixed;inset:0;display:grid;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto;grid-template-areas:"head" "stage" "stats" "ctrl"}
+#head{grid-area:head;padding:16px 20px 0}
+#stage{grid-area:stage;position:relative;overflow:hidden}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:manipulation}
+#stats{grid-area:stats;padding:2px 20px 8px}
+#ctrl{grid-area:ctrl;display:flex;gap:8px;padding:6px 14px 14px;justify-content:center}
+.num{font-size:13px;font-weight:600;color:var(--accent);letter-spacing:.02em}
+.num span{color:var(--mute);font-weight:400}
+h1{margin:6px 0 0;font-size:clamp(24px,7vw,34px);line-height:1.08;font-weight:800}
+h1 em{font-style:normal;color:var(--accent)}
+.sub{margin:6px 0 0;color:var(--mute);font-size:13px}
+.count{display:flex;align-items:baseline;gap:8px;font-weight:600;color:#d8d8de;font-size:clamp(18px,5vw,24px);margin-top:4px}
+.count b{color:var(--ball);font-weight:800;font-variant-numeric:tabular-nums;transition:color .3s}
+.bar{position:relative;height:5px;background:#1c1c23;border-radius:4px;margin:8px 0 10px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#1fb5a8,#f5c518 60%,#ff3b30);border-radius:4px}
+.bar.hot i{animation:blink .5s steps(2) infinite}
+@keyframes blink{50%{opacity:.45}}
+dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0}
+dl div{display:flex;flex-direction:column;gap:2px}
+dt{font-size:11px;color:var(--mute)}
+dd{margin:0;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+button{font:600 12px/1.1 Sora,system-ui,sans-serif;color:#e6e6ea;background:var(--panel);border:1px solid var(--line);border-radius:12px;min-height:46px;padding:6px 12px;display:flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;touch-action:manipulation}
+button:hover{background:#18181f}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+button[aria-pressed=false]{color:var(--mute)}
+#ctrl button{flex:1 1 0;max-width:120px}
+@media (max-width:460px){#ctrl{gap:6px;padding:4px 10px 12px}#ctrl button{flex-direction:column;gap:4px;font-size:11px;padding:6px 4px;min-height:52px}.sub{display:none}}
+@media (min-aspect-ratio:6/5){
+  #app{grid-template-columns:clamp(270px,33vw,460px) minmax(0,1fr);grid-template-rows:1fr auto auto auto 1fr;grid-template-areas:". stage" "head stage" "stats stage" "ctrl stage" ". stage"}
+  #head,#stats,#ctrl{padding-left:clamp(20px,5vw,80px);padding-right:8px}
+  #head{padding-top:0}
+  h1{font-size:clamp(28px,3.2vw,46px)}
+  .count{font-size:clamp(20px,1.9vw,28px);margin-top:16px}
+  dl{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;max-width:300px}
+  .bar{max-width:300px}
+  dd{font-size:17px}
+  #ctrl{justify-content:flex-start;flex-wrap:wrap;padding-top:14px}
+  #ctrl button{flex:0 0 auto;max-width:none}
+}
+@media (min-aspect-ratio:6/5) and (max-height:520px){#ctrl button{min-height:40px;padding:4px 10px}h1{font-size:24px}.count{margin-top:6px}.sub{display:none}}
+body.clean #ctrl{display:none}
+.ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;z-index:5}
+#start{position:fixed;background:radial-gradient(circle at 50% 55%,rgba(0,0,0,.25),rgba(0,0,0,.78));cursor:pointer}
+#go{width:96px;height:96px;border-radius:50%;background:var(--accent);border:0;box-shadow:0 0 0 10px rgba(255,59,48,.18),0 0 60px rgba(255,59,48,.55)}
+#go svg{width:38px;height:38px;fill:#fff;stroke:none;margin-left:6px}
+#start .t{margin:14px 0 0;font-size:22px;font-weight:800}
+#start .s{margin:0;color:#b9b9c4;font-size:14px}
+#done{pointer-events:none}
+#done .card{pointer-events:auto;background:rgba(10,10,14,.84);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border:1px solid #2c2c36;border-radius:20px;padding:22px 26px;text-align:center;min-width:240px;animation:pop .5s cubic-bezier(.2,1.4,.4,1)}
+#done .k{margin:0;font-size:13px;font-weight:800;color:var(--accent);letter-spacing:.08em;text-transform:uppercase}
+#done .big{margin:6px 0 2px;font-size:34px;font-weight:800;font-variant-numeric:tabular-nums}
+#done .s{margin:0 0 16px;color:#b9b9c4;font-size:14px}
+#done button{margin:0 auto;background:var(--accent);border:0;color:#fff;font-size:14px;padding:0 22px}
+@keyframes pop{from{transform:scale(.8);opacity:0}to{transform:none;opacity:1}}
+#toast{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);background:rgba(20,20,26,.9);border:1px solid #2c2c36;color:#ddd;font-size:13px;padding:8px 14px;border-radius:20px;opacity:0;transition:opacity .3s;pointer-events:none;white-space:nowrap;z-index:6}
+#toast.on{opacity:1}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){#done .card{animation:none}.bar.hot i{animation:none}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="head">
+    <div class="num">03 <span>— Press</span></div>
+    <h1>Crushed balls<br><em>SPLIT</em> into 3</h1>
+    <p class="sub">Every ball the press crushes splits into 3 new ones.</p>
+  </header>
+  <div id="stage">
+    <canvas id="cv" aria-label="Simulation: a hydraulic press slams into a container of balls, every crushed ball splits into 3, until the press jams and the container bursts"></canvas>
+    <div id="done" class="ov" hidden>
+      <div class="card">
+        <p class="k">The press broke through</p>
+        <p class="big"><span id="dBalls">0</span> balls</p>
+        <p class="s">in <span id="dTime">0:00</span> · <span id="dCrush">0</span> crushed · <span id="dSlam">0</span> slams</p>
+        <button id="replay" type="button">Replay</button>
+      </div>
+    </div>
+    <div id="toast"></div>
+  </div>
+  <section id="stats" aria-live="off">
+    <div class="count">Balls: <b id="sBalls">9</b></div>
+    <div class="bar" id="bar"><i id="sBar"></i></div>
+    <dl>
+      <div><dt>Crushed</dt><dd id="sCrush">0</dd></div>
+      <div><dt>Slams</dt><dd id="sSlam">0</dd></div>
+      <div><dt>Time</dt><dd id="sTime">0:00.0</dd></div>
+      <div><dt>Pressure</dt><dd id="sPres">0%</dd></div>
+    </dl>
+  </section>
+  <nav id="ctrl" aria-label="Controls">
+    <button id="bRestart" type="button" title="Restart (R)"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg><span>Restart</span></button>
+    <button id="bPause" type="button" title="Pause (Space)"><svg viewBox="0 0 24 24"><path id="pIcon" d="M8 5v14M16 5v14"/></svg><span id="pLbl">Pause</span></button>
+    <button id="bSound" type="button" aria-pressed="true" title="Sound (M)"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path id="sWave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg><span id="sLbl">Sound</span></button>
+    <button id="bSpeed" type="button" title="Press speed"><svg viewBox="0 0 24 24"><path d="M12 13l4-4"/><path d="M4.6 18a9 9 0 1 1 14.8 0"/></svg><span id="spLbl">Press 1×</span></button>
+    <button id="bHide" type="button" title="Hide controls (H)"><svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 6.1A10 10 0 0 1 12 6c5 0 9 6 9 6a17 17 0 0 1-3 3.6M6.6 7.6C4.3 9.2 3 12 3 12s4 6 9 6c1.4 0 2.7-.4 3.9-1"/></svg><span>Hide</span></button>
+    <button id="bFull" type="button" title="Full screen (F)"><svg viewBox="0 0 24 24"><path id="fIcon" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><span id="fLbl">Full screen</span></button>
+  </nav>
+</div>
+<div id="start" class="ov" role="button" tabindex="0" aria-label="Tap to start">
+  <button id="go" type="button" aria-label="Start"><svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg></button>
+  <p class="t">Tap to start</p>
+  <p class="s">Turn your sound on for the full effect</p>
+</div>
+<script>
+{
+const $ = id => document.getElementById(id);
+const TAU = Math.PI * 2;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const clamp1 = v => v < -1 ? -1 : v > 1 ? 1 : v;
+
+/* ================= Sound (Web Audio, all generated in code) ================= */
+const snd = {
+  ctx: null, on: true, crT: 4, popT: 5, clkT: 4, wT: 3,
+  init() {
+    if (this.ctx) { if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    let c; try { c = new AC(); } catch (e) { return; }
+    this.ctx = c;
+    const comp = c.createDynamicsCompressor();
+    comp.threshold.value = -16; comp.knee.value = 10; comp.ratio.value = 12; comp.attack.value = 0.002; comp.release.value = 0.18;
+    const m = this.master = c.createGain();
+    m.gain.value = this.on ? 0.85 : 0;
+    m.connect(comp); comp.connect(c.destination);
+    const nb = c.createBuffer(1, c.sampleRate, c.sampleRate), d = nb.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    this.nb = nb;
+    // hydraulic hiss: noise through a band filter, follows the press speed
+    const hs = c.createBufferSource(); hs.buffer = nb; hs.loop = true;
+    const hf = this.hisF = c.createBiquadFilter(); hf.type = 'bandpass'; hf.frequency.value = 2600; hf.Q.value = .8;
+    const hg = this.hisG = c.createGain(); hg.gain.value = 0;
+    hs.connect(hf); hf.connect(hg); hg.connect(m); hs.start();
+    // hydraulic pump whine: two detuned saws through a low pass
+    const wf = this.whF = c.createBiquadFilter(); wf.type = 'lowpass'; wf.frequency.value = 900; wf.Q.value = 3;
+    const wg = this.whG = c.createGain(); wg.gain.value = 0;
+    wf.connect(wg); wg.connect(m);
+    this.whO = [[1, 'sawtooth', .5], [1.007, 'sawtooth', .4], [.5, 'square', .25]].map(([k, t, v]) => {
+      const o = c.createOscillator(); o.type = t; o.frequency.value = 160 * k;
+      const g = c.createGain(); g.gain.value = v; o.connect(g); g.connect(wf); o.start(); return [o, k];
+    });
+    // deep motor hum for the overload
+    const mg = this.humG = c.createGain(); mg.gain.value = 0;
+    const mf = c.createBiquadFilter(); mf.type = 'lowpass'; mf.frequency.value = 260;
+    mf.connect(mg); mg.connect(m);
+    [[48, 'sawtooth', .4], [72, 'sine', .5], [96, 'sine', .3]].forEach(([f, t, v]) => {
+      const o = c.createOscillator(); o.type = t; o.frequency.value = f;
+      const g = c.createGain(); g.gain.value = v; o.connect(g); g.connect(mf); o.start();
+    });
+    if (c.state !== 'running') c.resume().catch(() => {});
+  },
+  setOn(v) { this.on = v; if (this.ctx) this.master.gain.setTargetAtTime(v ? .85 : 0, this.ctx.currentTime, .03); },
+  out(node, pan) {
+    const c = this.ctx;
+    if (c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = clamp1(pan); node.connect(p); p.connect(this.master); }
+    else node.connect(this.master);
+  },
+  env(g, t, peak, a, dur) { g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(.0002, peak), t + a); g.gain.exponentialRampToValueAtTime(.0001, t + dur); },
+  noise(t, dur, type, freq, q, vol, pan, f2) {
+    const c = this.ctx, src = c.createBufferSource(); src.buffer = this.nb;
+    const f = c.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, t); f.Q.value = q;
+    if (f2) f.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    const g = c.createGain(); this.env(g, t, vol, .004, dur);
+    src.connect(f); f.connect(g); this.out(g, pan || 0);
+    src.start(t, Math.random() * .5); src.stop(t + dur + .02);
+  },
+  tone(t, type, f0, f1, dur, vol, pan, a) {
+    const c = this.ctx, o = c.createOscillator(); o.type = type;
+    o.frequency.setValueAtTime(f0, t); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur * .8);
+    const g = c.createGain(); this.env(g, t, vol, a || .003, dur);
+    o.connect(g); this.out(g, pan || 0); o.start(t); o.stop(t + dur + .02);
+  },
+  // the press hits bottom: deep thud + metal clang + gritty impact
+  thud(v) {
+    const c = this.ctx, t = c.currentTime, k = Math.min(1, .55 + v * .03);
+    this.tone(t, 'sine', 90, 30, .55, .75 * k, 0, .004);
+    this.tone(t, 'triangle', 160, 60, .18, .3 * k, 0);
+    this.noise(t, .3, 'lowpass', 700, .7, .45 * k, 0, 120);
+    this.noise(t, .05, 'bandpass', 3800, 1.2, .2 * k, 0);
+    [211, 467, 733, 1109, 1583].forEach((f, i) => this.tone(t + .004, 'triangle', f, f * .985, .5 + .25 * (4 - i) / 4, .05 * k, (i % 2 ? .25 : -.25)));
+  },
+  // the press lands on a pile and starts grinding through it
+  bump() {
+    const t = this.ctx.currentTime;
+    this.tone(t, 'sine', 75, 40, .3, .45, 0, .004);
+    this.noise(t, .18, 'lowpass', 900, .7, .3, 0, 200);
+    this.noise(t, .04, 'bandpass', 3000, 1.2, .12, 0);
+  },
+  // a ball crushed under the press: sharp crack + squelchy pop
+  crunch(v, pan, delay) {
+    const t = this.ctx.currentTime + delay;
+    this.noise(t, .045, 'highpass', 2600 + Math.random() * 1600, .7, .14 + .08 * v, pan);
+    this.noise(t, .09, 'bandpass', 900 + Math.random() * 700, 1.4, .12 + .1 * v, pan, 300);
+    this.tone(t + .005, 'sine', 260 + Math.random() * 80, 70, .1, .14 + .08 * v, pan);
+  },
+  // the 3 new balls pop out: bubbly pentatonic pops
+  pop(freq, pan, delay) {
+    const t = this.ctx.currentTime + delay;
+    this.tone(t, 'sine', freq * .6, freq * 1.3, .13, .1, pan, .005);
+    this.tone(t, 'triangle', freq * 2, freq * 2, .05, .025, pan);
+  },
+  // ball against ball or wall: short plastic clack
+  clack(v, pan, wall) {
+    const t = this.ctx.currentTime, f = wall ? 900 + Math.random() * 300 : 2000 + Math.random() * 900, vol = Math.min(.09, .012 + v * .025);
+    this.tone(t, 'triangle', f, f * .7, .045, vol, pan, .001);
+    this.noise(t, .012, 'bandpass', wall ? 1800 : 4200, 2, vol * .7, pan);
+  },
+  // the valve releases as the press starts to rise
+  pssht(v) {
+    const t = this.ctx.currentTime;
+    this.noise(t, .7, 'highpass', 5000, .6, .1 * v, 0, 1400);
+    this.noise(t, .25, 'bandpass', 1400, 1, .05 * v, 0);
+  },
+  // the press locks at the top
+  clunk() {
+    const t = this.ctx.currentTime;
+    this.tone(t, 'square', 140, 70, .08, .07, 0, .002);
+    this.noise(t, .03, 'bandpass', 2400, 2, .06, 0);
+  },
+  // the valve opens and the press drops
+  chk() {
+    const t = this.ctx.currentTime;
+    this.noise(t, .05, 'bandpass', 3200, 2.5, .08, 0);
+    this.tone(t, 'square', 320, 240, .04, .03, 0, .001);
+  },
+  alarm() {
+    const c = this.ctx; if (!c) return;
+    const t = c.currentTime;
+    for (let k = 0; k < 3; k++) {
+      const tt = t + k * .5;
+      const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(k % 2 ? 620 : 880, tt);
+      const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2400;
+      const g = c.createGain(); this.env(g, tt, .08, .01, .42);
+      o.connect(f); f.connect(g); g.connect(this.master); o.start(tt); o.stop(tt + .45);
+    }
+  },
+  crack(pan) {
+    const c = this.ctx; if (!c) return;
+    const t = c.currentTime;
+    this.noise(t, .08, 'highpass', 2200, .7, .28, pan);
+    this.tone(t, 'square', 2400 + Math.random() * 1500, 280, .04, .05, pan, .001);
+    this.tone(t, 'sine', 120, 50, .1, .1, pan);
+  },
+  boom() {
+    const c = this.ctx; if (!c) return;
+    const t = c.currentTime;
+    this.tone(t, 'sine', 80, 24, .9, .9, 0, .006);
+    this.noise(t, .9, 'highpass', 1500, .5, .45, 0, 600);
+    this.noise(t, .6, 'lowpass', 600, .8, .6, 0, 90);
+    // steam blast
+    this.noise(t + .05, 2.2, 'bandpass', 4200, .5, .2, 0, 900);
+    // balls pouring out
+    const src = c.createBufferSource(); src.buffer = this.nb; src.loop = true;
+    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = .8;
+    f.frequency.setValueAtTime(700, t); f.frequency.exponentialRampToValueAtTime(2600, t + 1.2); f.frequency.exponentialRampToValueAtTime(900, t + 3.6);
+    const gg = c.createGain(); gg.gain.setValueAtTime(.0001, t); gg.gain.exponentialRampToValueAtTime(.18, t + .2); gg.gain.exponentialRampToValueAtTime(.0001, t + 4);
+    src.connect(f); f.connect(gg); gg.connect(this.master); src.start(t); src.stop(t + 4.1);
+    for (let i = 0; i < 16; i++) {
+      const tt = t + .05 + Math.random() * 1.4, fr = 1500 + Math.random() * 3000;
+      this.tone(tt, 'triangle', fr, fr * .7, .05, .04 + Math.random() * .03, Math.random() * 1.6 - .8, .001);
+    }
+  },
+  fallThud() {
+    const c = this.ctx; if (!c) return;
+    const t = c.currentTime;
+    this.tone(t, 'sine', 70, 28, .6, .5, 0, .005);
+    this.noise(t, .25, 'lowpass', 500, .7, .3, 0, 100);
+  },
+  finish() {
+    const c = this.ctx; if (!c) return;
+    [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
+      const t = c.currentTime + i * .085;
+      const o = c.createOscillator(); o.type = i % 2 ? 'triangle' : 'sine'; o.frequency.value = f;
+      const g = c.createGain(); this.env(g, t, .12, .01, 1.8);
+      o.connect(g); g.connect(this.master); o.start(t); o.stop(t + 1.9);
+    });
+  },
+  frame(dt, s, live, strain) {
+    const c = this.ctx;
+    if (!c || c.state !== 'running') return;
+    this.crT = Math.min(4, this.crT + dt * 26);
+    this.popT = Math.min(5, this.popT + dt * 30);
+    this.clkT = Math.min(4, this.clkT + dt * 24);
+    this.wT = Math.min(3, this.wT + dt * 14);
+    if (live) {
+      if (s.evDown) this.chk();
+      if (s.evSlam) this.thud(s.slamCrush);
+      if (s.evBump) this.bump();
+      if (s.evRise) this.pssht(1);
+      if (s.evLock) this.clunk();
+      const cr = s.crush, m = cr.length / 3;
+      for (let i = 0; i < m && this.crT >= 1 && i < 4; i++) { this.crT--; this.crunch(Math.min(1, m / 8), cr[i * 3] * .8, i * .018); }
+      const sp = s.spawns;
+      for (let i = 0; i < sp.length && this.popT >= 1 && i < 4; i++) {
+        this.popT--;
+        const idx = (Math.log2(s.n + 1) * 1.3 | 0) % 10 + (Math.random() * 3 | 0);
+        const semi = 12 * Math.floor(idx / 5) + [0, 2, 4, 7, 9][idx % 5];
+        this.pop(330 * 2 ** (semi / 12), sp[i] * .8, .03 + i * .02);
+      }
+      const ck = s.clacks;
+      for (let i = 0; i < ck.length && this.clkT >= 1 && i < 6; i += 2) { this.clkT--; this.clack(ck[i], ck[i + 1] * .8, false); }
+      const wk = s.ticks;
+      for (let i = 0; i < wk.length && this.wT >= 1 && i < 4; i += 2) { this.wT--; this.clack(wk[i], wk[i + 1] * .8, true); }
+    }
+    const now = c.currentTime;
+    let wf = 0, wv = 0, hv = 0, hum = 0, hfq = 2600;
+    if (live) {
+      const ph = s.ph, sp = Math.abs(s.vP) / s.vMax;
+      if (s.over && !s.open) { wf = 200 + 900 * strain; wv = .06 + .04 * strain; hv = .05 + .08 * strain; hum = .15 + .2 * strain; hfq = 3500; }
+      else if (ph === 0 && s.bumped && sp < .3) { wf = 330 + 260 * s.prog; wv = .07; hv = .05; hum = .12; hfq = 1300; } // grinding through a pile
+      else if (ph === 0) { wf = 170 + 520 * s.prog; wv = .05; hv = .03 + .06 * sp; hfq = 1800 + 2400 * sp; }
+      else if (ph === 2) { wf = 150 - 50 * s.prog; wv = .035 * (1 - s.prog * .6); hv = .03 * Math.sin(Math.PI * s.prog) + .01; hfq = 2200; }
+    }
+    this.whO.forEach(([o, k]) => o.frequency.setTargetAtTime(Math.max(40, wf || 120) * k, now, .03));
+    this.whG.gain.setTargetAtTime(wv, now, .04);
+    this.whF.frequency.setTargetAtTime(600 + (wf || 120) * 2, now, .05);
+    this.hisG.gain.setTargetAtTime(hv, now, .05);
+    this.hisF.frequency.setTargetAtTime(hfq, now, .06);
+    this.humG.gain.setTargetAtTime(hum, now, .15);
+  }
+};
+
+/*PHYS*/
+/* ================= Simulation 03: hydraulic press ================= */
+const H = 1 / 180; // fixed physics step
+function Press() {
+  const r = 0.031, G = 3.2, D = 2 * r, D2 = D * D;
+  // container (y points down): walls at x = ±WX, angled corners down to a flat floor at FY
+  const WX = 1, TOPY = -1.15, CY = 0.72, FY = 1, FW = 0.72, SQ = Math.SQRT1_2;
+  // press head, measured up from its bottom edge pB: hazard band, then a trapezoid
+  const HW = 0.7, BAND = 0.12, TRAP = 0.3, TW = 0.2, TEETH = 0.035;
+  const RODX = 0.35, RODR = 0.02, CYLB = -1.3;
+  const PTOP = -0.45, PBOT = FY - 0.002, RANGE = PBOT - PTOP;
+  const VFAST = 6.2, ACC = 15, CRAWL = .38, TH = .24, TR = 1.2, TS = .75; // drop speed, hold, rise, rest
+  const EW = .55, SQZ = 2.4;
+  const PV = [[-HW, 0], [HW, 0], [HW, -BAND], [TW, -BAND - TRAP], [-TW, -BAND - TRAP], [-HW, -BAND]];
+  const NE = PV.length, eax = [], eay = [], eex = [], eey = [], eln = [], enx = [], eny = [];
+  for (let e = 0; e < NE; e++) {
+    const [x0, y0] = PV[e], [x1, y1] = PV[(e + 1) % NE], L = Math.hypot(x1 - x0, y1 - y0);
+    eax.push(x0); eay.push(y0); eex.push((x1 - x0) / L); eey.push((y1 - y0) / L); eln.push(L); enx.push(-(y1 - y0) / L); eny.push((x1 - x0) / L);
+  }
+  const RODA = -BAND - TRAP * (HW - RODX) / (HW - TW); // where the rods meet the head, relative to pB
+  // how many balls fill the container: free area (press down) times a packing factor
+  let free = 0; { let ins = 0; const rnd = mulberry(5), N = 80000, A = 2 * WX * (FY - TOPY);
+    for (let k = 0; k < N; k++) { const x = (rnd() * 2 - 1) * WX, y = TOPY + rnd() * (FY - TOPY);
+      if (Math.abs(x) > FW && y > FY - (Math.abs(x) - FW)) continue;
+      const qy = y - PBOT; if (Math.abs(x) < HW && qy < 0 && qy > -BAND - TRAP + (TRAP) * Math.max(0, (Math.abs(x) - TW) / (HW - TW))) continue;
+      ins++; }
+    free = A * ins / N; }
+  const TARGET = Math.floor(0.56 * free / (Math.PI * r * r));
+  const CAP = Math.floor(TARGET * 1.6) + 40, VMAX = 3.4 * H;
+  const px = new Float32Array(CAP), py = new Float32Array(CAP), ox = new Float32Array(CAP), oy = new Float32Array(CAP);
+  const fl = new Float32Array(CAP), col = new Uint8Array(CAP), es = new Uint8Array(CAP), kill = new Uint8Array(CAP);
+  const XOFF = 1.12, YOFF = 2.3, CELL = D, GX = Math.ceil(2 * XOFF / CELL) + 1, GY = Math.ceil((YOFF + 1.35) / CELL) + 1, NC = GX * GY;
+  const cs = new Int32Array(NC + 1), cur = new Int32Array(NC), ci = new Int32Array(CAP), srt = new Int32Array(CAP);
+  const kills = [];
+  const S = { r, WX, TOPY, CY, FY, FW, HW, BAND, TRAP, TW, TEETH, RODX, RODR, RODA, CYLB, PTOP, PBOT, TARGET, NCOL: 10,
+    px, py, fl, col, es, n: 0, t: 0, pt: 0, wait: 0, pB: PTOP, vP: 0, vMax: VFAST, ph: 3, prog: 0, speed: 1,
+    full: false, fullNext: false, over: false, overAt: 0, final: 0, jamY: PBOT, open: false, fallV: 0, landed: false,
+    crushN: 0, slams: 0, slamCrush: 0, spilled: 0, pres: .1,
+    evDown: false, evBump: false, bumped: false, evSlam: false, evRise: false, evLock: false, evLand: false,
+    crush: [], spawns: [], clacks: [], ticks: [] };
+
+  function add(x, y, vx, vy, c) { const i = S.n++; px[i] = x; py[i] = y; ox[i] = x - vx * H; oy[i] = y - vy * H; fl[i] = 0; col[i] = c; es[i] = 0; kill[i] = 0; return i; }
+  function remove(i) { const j = --S.n; px[i] = px[j]; py[i] = py[j]; ox[i] = ox[j]; oy[i] = oy[j]; fl[i] = fl[j]; col[i] = col[j]; es[i] = es[j]; kill[i] = kill[j]; }
+  S.reset = () => {
+    S.n = 0; S.t = 0; S.pt = 0; S.wait = .9; S.pB = PTOP; S.vP = 0; S.ph = 3; S.prog = 0;
+    S.full = false; S.fullNext = false; S.over = false; S.open = false; S.overAt = 0; S.final = 0; S.fallV = 0; S.landed = false;
+    S.crushN = 0; S.slams = 0; S.slamCrush = 0; S.spilled = 0; S.pres = .1;
+    const rnd = Math.random;
+    for (let k = 0; k < 9; k++) add(-0.8 + k * 0.2 + (rnd() - .5) * .05, -0.2 + rnd() * .5, (rnd() - .5) * 1.2, rnd() * .5, k % 10);
+    // let them fall and settle before the show starts
+    for (let k = 0; k < 260; k++) { S.wait = 1; S.step(H); }
+    S.t = 0; S.wait = .9; S.crush.length = 0; S.spawns.length = 0; S.clacks.length = 0; S.ticks.length = 0;
+  };
+  S.clearEv = () => { S.evBump = false; S.evDown = S.evSlam = S.evRise = S.evLock = S.evLand = false; S.crush.length = 0; S.spawns.length = 0; S.clacks.length = 0; S.ticks.length = 0; };
+
+  // press cycle: rest at the top, drop fast, slow to a grinding push when it meets a pile, hold, rise
+  let load = 0;
+  function move(h) {
+    const k = S.speed;
+    if (S.ph === 3) {
+      S.pt += h * k; S.pB = PTOP; S.vP = 0; S.prog = S.pt / TS;
+      if (S.pt >= TS) { S.ph = 0; S.pt = 0; S.bumped = false; }
+    } else if (S.ph === 0) {
+      if (load >= 3) {
+        if (S.vP > 2 && !S.bumped) { S.bumped = true; S.evBump = true; }
+        S.vP = Math.max(CRAWL * k, S.vP - 45 * h);
+      } else S.vP = Math.min(VFAST * k, S.vP + ACC * k * k * h);
+      S.pB += S.vP * h; S.prog = (S.pB - PTOP) / RANGE;
+      if (S.pB >= PBOT) { S.pB = PBOT; S.vP = 0; S.ph = 1; S.pt = 0; }
+    } else if (S.ph === 1) {
+      S.pt += h * k; S.prog = S.pt / TH;
+      if (S.pt >= TH) { S.ph = 2; S.pt = 0; }
+    } else {
+      S.pt += h * k; const f = Math.min(1, S.pt / TR); S.prog = f;
+      S.pB = PBOT - RANGE * (1 - Math.cos(Math.PI * f)) / 2; S.vP = -RANGE * Math.PI / (2 * TR) * Math.sin(Math.PI * f) * k;
+      if (f >= 1) { S.ph = 3; S.pt = 0; S.vP = 0; }
+    }
+  }
+
+  function pair(i, j) {
+    const dx = px[j] - px[i], dy = py[j] - py[i], d2 = dx * dx + dy * dy;
+    if (d2 >= D2) return;
+    if (d2 < 1e-12) { px[j] += (Math.random() - .5) * r * .2; py[j] += (Math.random() - .5) * r * .2; return; }
+    const d = Math.sqrt(d2), ux = dx / d, uy = dy / d;
+    if (S.clacks.length < 16) {
+      const vn = ((px[j] - ox[j]) - (px[i] - ox[i])) * ux + ((py[j] - oy[j]) - (py[i] - oy[i])) * uy;
+      if (vn < -.9 * H) S.clacks.push(-vn / H, px[i]);
+    }
+    const k = Math.min((D - d) * .5, r * .35), cx = ux * k, cy = uy * k;
+    px[i] -= cx; py[i] -= cy; px[j] += cx; py[j] += cy;
+    ox[i] -= cx * .45; oy[i] -= cy * .45; ox[j] += cx * .45; oy[j] += cy * .45;
+  }
+  function collide(n) {
+    cs.fill(0);
+    for (let i = 0; i < n; i++) {
+      if (es[i]) { ci[i] = -1; continue; }
+      let cx = ((px[i] + XOFF) / CELL) | 0, cy = ((py[i] + YOFF) / CELL) | 0;
+      if (cx < 0) cx = 0; else if (cx >= GX) cx = GX - 1;
+      if (cy < 0) cy = 0; else if (cy >= GY) cy = GY - 1;
+      const c = cy * GX + cx; ci[i] = c; cs[c + 1]++;
+    }
+    for (let c = 0; c < NC; c++) cs[c + 1] += cs[c];
+    cur.set(cs.subarray(0, NC));
+    for (let i = 0; i < n; i++) if (ci[i] >= 0) srt[cur[ci[i]]++] = i;
+    for (let cy = 0; cy < GY; cy++) for (let cx = 0; cx < GX; cx++) {
+      const c = cy * GX + cx, a0 = cs[c], a1 = cs[c + 1];
+      if (a0 === a1) continue;
+      for (let a = a0; a < a1; a++) {
+        const i = srt[a];
+        for (let b = a + 1; b < a1; b++) pair(i, srt[b]);
+        if (cx + 1 < GX) { const c2 = c + 1; for (let b = cs[c2], e = cs[c2 + 1]; b < e; b++) pair(i, srt[b]); }
+        if (cy + 1 < GY) {
+          const c3 = c + GX;
+          if (cx > 0) for (let b = cs[c3 - 1], e = cs[c3]; b < e; b++) pair(i, srt[b]);
+          for (let b = cs[c3], e = cs[c3 + 1]; b < e; b++) pair(i, srt[b]);
+          if (cx + 1 < GX) for (let b = cs[c3 + 1], e = cs[c3 + 2]; b < e; b++) pair(i, srt[b]);
+        }
+      }
+    }
+  }
+  // bounce off a static surface with inward normal (nx, ny); returns impact speed
+  function wall(i, nx, ny, pen, h, e0) {
+    const vx = px[i] - ox[i], vy = py[i] - oy[i], vn = vx * nx + vy * ny;
+    px[i] += nx * pen; py[i] += ny * pen;
+    if (vn < 0) {
+      const sp = -vn / h, e = sp > .25 ? e0 : 0;
+      const tx = (vx - vn * nx) * .99, ty = (vy - vn * ny) * .99;
+      ox[i] = px[i] - (tx - e * vn * nx); oy[i] = py[i] - (ty - e * vn * ny);
+      return sp;
+    }
+    ox[i] = px[i] - vx; oy[i] = py[i] - vy;
+    return 0;
+  }
+  function tick(sp, x) { if (sp > .8 && S.ticks.length < 8) S.ticks.push(sp, x); }
+
+  // the press head: a convex outline moving straight up and down
+  const ed = new Float32Array(NE);
+  let jamHits = 0;
+  function press(i, h) {
+    const qx = px[i], qy = py[i] - S.pB;
+    if (qx < -HW - r || qx > HW + r || qy > r || qy < -BAND - TRAP - r) return;
+    let maxd = -1e9, me = 0;
+    for (let e = 0; e < NE; e++) { const d = (qx - eax[e]) * enx[e] + (qy - eay[e]) * eny[e]; ed[e] = d; if (d > maxd) { maxd = d; me = e; } }
+    if (maxd >= r) return;
+    let nx, ny, pen;
+    if (maxd <= 0) { nx = enx[me]; ny = eny[me]; pen = r - maxd; }
+    else {
+      let best = 1e9, bx = 0, by = 0;
+      for (let e = 0; e < NE; e++) {
+        if (ed[e] <= 0) continue;
+        let t = (qx - eax[e]) * eex[e] + (qy - eay[e]) * eey[e]; t = t < 0 ? 0 : t > eln[e] ? eln[e] : t;
+        const cx = eax[e] + eex[e] * t, cy = eay[e] + eey[e] * t, d2 = (qx - cx) ** 2 + (qy - cy) ** 2;
+        if (d2 < best) { best = d2; bx = cx; by = cy; }
+      }
+      if (best >= r * r) return;
+      const d = Math.sqrt(best) || 1e-6; nx = (qx - bx) / d; ny = (qy - by) / d; pen = r - d;
+    }
+    const vP = S.vP;
+    let sqz = 0;
+    // a fast falling press crushes whatever its face lands on
+    if (ny > .35 && !S.over) {
+      if (S.ph === 0 && vP > 0) {
+        // pinned against the floor: crushed. Higher up in a pile: pushed down and squeezed out sideways
+        if (!S.full && (S.pB > FY - D * 1.2 || py[i] > FY - r * 1.7)) { crush(i); return; }
+        sqz = px[i] < 0 ? -1 : 1; jamHits++;
+      }
+    }
+    px[i] += nx * pen; py[i] += ny * pen;
+    const vx = (px[i] - ox[i]) / h, vy = (py[i] - oy[i]) / h, rely = vy - vP, vn = vx * nx + rely * ny;
+    if (vn < 0) {
+      const e = -vn > .3 ? .3 : 0, tx = (vx - vn * nx) * .92, ty = (rely - vn * ny) * .92;
+      let nvx = tx - e * vn * nx; const nvy = vP + ty - e * vn * ny;
+      if (sqz) nvx = sqz * Math.max(Math.abs(nvx), SQZ);
+      ox[i] = px[i] - nvx * h; oy[i] = py[i] - nvy * h;
+    }
+  }
+  function crush(i) {
+    if (kill[i]) return;
+    kill[i] = 1; kills.push(i);
+    S.crushN++; S.slamCrush++;
+    if (S.crush.length < 60) S.crush.push(px[i], py[i], col[i]);
+    // 3 new balls squeeze out from under the press: one each side, one on the nearer side
+    const near = px[i] < 0 ? -1 : 1;
+    for (let k = 0; k < 3; k++) {
+      if (S.n >= CAP) break;
+      const sg = k === 0 ? -1 : k === 1 ? 1 : near;
+      // pick the least crowded of a few spots in the gap beside the press
+      let x = 0, y = 0, best = 1e9;
+      for (let tr = 0; tr < 7; tr++) {
+        let cx = sg * (HW + r * 1.15 + Math.random() * (WX - HW - r * 2.2));
+        const fy = Math.abs(cx) > FW ? FY - (Math.abs(cx) - FW) : FY;
+        const cy = Math.min(S.pB, fy) - r * 1.1 - Math.random() * (.12 + tr * .06);
+        const c = crowd(cx, cy);
+        if (c < best) { best = c; x = cx; y = cy; if (c === 0) break; }
+      }
+      const c = (col[i] + 1 + k * 3 + (Math.random() * 3 | 0)) % S.NCOL;
+      const j = add(x, y, sg * (.5 + Math.random() * 1.0), -(.8 + Math.random() * 1.4), c);
+      fl[j] = 1;
+      if (S.spawns.length < 16) S.spawns.push(x);
+      born.push(j);
+    }
+    if (S.n - kills.length >= TARGET) S.fullNext = true;
+  }
+  // how much a ball placed at (x, y) would overlap its neighbours
+  const born = [];
+  function crowd(x, y) {
+    let c = 0;
+    const gx = ((x + XOFF) / CELL) | 0, gy = ((y + YOFF) / CELL) | 0;
+    for (let yy = gy - 1; yy <= gy + 1; yy++) { if (yy < 0 || yy >= GY) continue;
+      for (let xx = gx - 1; xx <= gx + 1; xx++) { if (xx < 0 || xx >= GX) continue;
+        const cc = yy * GX + xx;
+        for (let a = cs[cc], e = cs[cc + 1]; a < e; a++) { const i = srt[a]; if (kill[i]) continue; const d2 = (px[i] - x) ** 2 + (py[i] - y) ** 2; if (d2 < D2) c += D - Math.sqrt(d2); } } }
+    for (const i of born) { const d2 = (px[i] - x) ** 2 + (py[i] - y) ** 2; if (d2 < D2) c += D - Math.sqrt(d2); }
+    return c;
+  }
+  function bounds(n, h) {
+    const rodTop = S.pB + RODA, open = S.open;
+    for (let i = 0; i < n; i++) {
+      if (es[i] || kill[i]) continue;
+      press(i, h);
+      if (kill[i]) continue;
+      let x = px[i], y = py[i];
+      // piston rods
+      if (y < rodTop + r) for (let s = -1; s <= 1; s += 2) {
+        const dx = px[i] - s * RODX, rr = r + RODR;
+        if (dx > -rr && dx < rr && (!open || y < CYLB + .25)) { const sg = dx < 0 ? -1 : 1; wall(i, sg, 0, rr - Math.abs(dx), h, .3); }
+      }
+      x = px[i]; y = py[i];
+      // invisible lid at the rim keeps flying balls in the box
+      if (!open && y < TOPY + r) wall(i, 0, 1, TOPY + r - y, h, .25);
+      x = px[i]; y = py[i];
+      if (!open || y < CY - .12) {
+        if (x < -WX + r) tick(wall(i, 1, 0, -WX + r - x, h, EW), x);
+        else if (x > WX - r) tick(wall(i, -1, 0, x - (WX - r), h, EW), x);
+      }
+      if (open) {
+        if (y > FY + .1 || x < -WX - .1 || x > WX + .1) { es[i] = 1; S.spilled++; }
+        continue;
+      }
+      x = px[i]; y = py[i];
+      if (y > FY - r) tick(wall(i, 0, -1, y - (FY - r), h, EW), x);
+      x = px[i]; y = py[i];
+      let s = (x + WX) * SQ - (y - CY) * SQ;
+      if (s < r) tick(wall(i, SQ, -SQ, r - s, h, EW), x);
+      x = px[i]; y = py[i];
+      s = (WX - x) * SQ - (y - CY) * SQ;
+      if (s < r) tick(wall(i, -SQ, -SQ, r - s, h, EW), x);
+    }
+  }
+  S.burst = () => {
+    S.open = true; S.fallV = .3; S.landed = false;
+    for (let i = 0; i < S.n; i++) {
+      if (es[i]) continue;
+      const vx = px[i] * (.6 + Math.random() * .8) + (Math.random() - .5) * .6, vy = .2 + Math.random() * .9 + (py[i] > CY - .3 ? .6 : 0);
+      ox[i] = px[i] - vx * H; oy[i] = py[i] - vy * H;
+    }
+  };
+  S.step = h => {
+    S.t += h;
+    const ph0 = S.ph;
+    if (S.open) {
+      if (S.pB < 6) { S.fallV += 5 * h; S.pB += S.fallV * h; } S.vP = S.fallV; S.ph = 5;
+      if (!S.landed && S.pB > FY + .9) { S.landed = true; S.evLand = true; }
+    } else if (S.over) { S.pB = S.jamY; S.vP = 0; S.ph = 4; }
+    else if (S.wait > 0) { S.wait -= h; S.pB = PTOP; S.vP = 0; S.ph = 3; S.pt = 0; }
+    else move(h);
+    if (S.ph !== ph0) {
+      if (S.ph === 0) { S.evDown = true; S.slamCrush = 0; if (S.fullNext) S.full = true; }
+      else if (S.ph === 1) { S.evSlam = true; S.slamV = 0; S.slams++; S.pres = Math.min(1, .62 + S.slamCrush * .015); if (S.full) over(); }
+      else if (S.ph === 2) S.evRise = true;
+      else if (S.ph === 3 && ph0 === 2) S.evLock = true;
+    }
+    // pressure gauge
+    if (S.ph === 0) S.pres = Math.max(S.pres, .12 + .4 * S.prog * S.prog + Math.min(.4, load * .02));
+    else if (S.ph === 4) S.pres = Math.min(1.08, S.pres + h * .35);
+    else if (S.ph !== 1) S.pres += (.08 - S.pres) * Math.min(1, h * 2.2);
+    const gh = G * h * h, n = S.n;
+    for (let i = 0; i < n; i++) {
+      const x = px[i], y = py[i];
+      let vx = (x - ox[i]) * .9985, vy = (y - oy[i]) * .9985;
+      const v2 = vx * vx + vy * vy;
+      if (v2 > VMAX * VMAX && !es[i]) { const f = VMAX / Math.sqrt(v2); vx *= f; vy *= f; }
+      ox[i] = x; oy[i] = y; px[i] = x + vx; py[i] = y + vy + gh;
+      if (fl[i] > 0) fl[i] -= h * 2.2;
+    }
+    collide(n);
+    if (n > 150) collide(n);
+    jamHits = 0;
+    bounds(n, h);
+    load = jamHits;
+    born.length = 0;
+    if (kills.length) { kills.sort((a, b) => b - a); for (const i of kills) remove(i); kills.length = 0; }
+    // packed full: the press can't get through the pile and jams
+    if (S.full && !S.over && S.ph === 0 && jamHits >= 8 && S.vP <= CRAWL * S.speed + .01) { S.jamT = (S.jamT || 0) + h; if (S.jamT > .35) over(); } else S.jamT = 0;
+    if (S.open) for (let i = 0; i < S.n; i++) if (es[i] && (py[i] > 4 || Math.abs(px[i]) > 4)) { remove(i); i--; }
+  };
+  function over() { S.over = true; S.overAt = S.t; S.final = S.n; S.jamY = S.pB; S.ph = 4; S.vP = 0; }
+  S.inside = () => { let k = 0; for (let i = 0; i < S.n; i++) if (!es[i]) k++; return k; };
+  S.topY = () => { let m = 9; for (let i = 0; i < S.n; i++) if (!es[i] && py[i] < m) m = py[i]; return m; };
+  return S;
+}
+function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+/*ENDPHYS*/
+
+/* ================= Colors ================= */
+const PAL = [[4, 82, 56], [28, 92, 55], [48, 95, 56], [75, 70, 50], [140, 60, 40], [190, 85, 52], [220, 85, 55], [275, 65, 62], [325, 75, 66], [12, 70, 66]];
+const palCss = i => `hsl(${PAL[i][0]} ${PAL[i][1]}% ${PAL[i][2]}%)`;
+
+/* ================= Particles ================= */
+// kinds: 0 orange spark, 1 white shard, 2 dust puff, 3 steam puff, 10+ colored shard
+const PN = 1400;
+const P = {
+  N: PN, n: 0,
+  x: new Float32Array(PN), y: new Float32Array(PN), vx: new Float32Array(PN), vy: new Float32Array(PN),
+  l: new Float32Array(PN), ml: new Float32Array(PN), k: new Uint8Array(PN), a: new Float32Array(PN),
+  add(x, y, vx, vy, life, kind) {
+    if (this.n >= this.N) return;
+    const i = this.n++;
+    this.x[i] = x; this.y[i] = y; this.vx[i] = vx; this.vy[i] = vy; this.l[i] = life; this.ml[i] = life; this.k[i] = kind; this.a[i] = Math.random() * TAU;
+  },
+  update(dt) {
+    for (let i = 0; i < this.n; i++) {
+      this.l[i] -= dt;
+      if (this.l[i] <= 0) {
+        const j = --this.n;
+        this.x[i] = this.x[j]; this.y[i] = this.y[j]; this.vx[i] = this.vx[j]; this.vy[i] = this.vy[j];
+        this.l[i] = this.l[j]; this.ml[i] = this.ml[j]; this.k[i] = this.k[j]; this.a[i] = this.a[j];
+        i--; continue;
+      }
+      const k = this.k[i], puff = k === 2 || k === 3;
+      this.x[i] += this.vx[i] * dt; this.y[i] += this.vy[i] * dt;
+      if (puff) { this.vx[i] *= .93; this.vy[i] = this.vy[i] * .93 - .15 * dt; }
+      else { this.vy[i] += 3.2 * dt; this.vx[i] *= .99; this.a[i] += dt * 12; }
+    }
+  }
+};
+
+/* ================= Engine ================= */
+const cv = $('cv'), ctx = cv.getContext('2d', { alpha: false });
+const sim = Press(); sim.reset();
+let running = false, paused = false, acc = 0, last = performance.now();
+let W = 0, Hh = 0, dpr = 1, view = { ox: 0, oy: 0, S: 1 };
+let spr = [], sprR = 0, lastHud = '', shake = 0, glow = 0, flash = 0, banner = 0, strain = 0, doneShown = false, cardShown = false, burst = false;
+let cracks = [], crackShown = 0, frags = [], rings = [];
+const BURST_AT = 2.6, CARD_AT = 7.2;
+const speeds = [1, 1.5, 2, .7];
+let speedIdx = 0;
+
+function makeSprites(rp) {
+  const out = [];
+  for (let k = 0; k < PAL.length; k++) {
+    const [h, s, l] = PAL[k];
+    const sz = Math.ceil(rp * 2 + 2), c = document.createElement('canvas');
+    c.width = c.height = sz;
+    const g = c.getContext('2d'), m = sz / 2;
+    const gr = g.createRadialGradient(m - rp * .35, m - rp * .4, 0, m, m, rp);
+    gr.addColorStop(0, `hsl(${h} ${s}% ${Math.min(96, l + 32)}%)`); gr.addColorStop(.45, `hsl(${h} ${s}% ${l}%)`); gr.addColorStop(1, `hsl(${h} ${s}% ${Math.max(8, l - 26)}%)`);
+    g.fillStyle = gr; g.beginPath(); g.arc(m, m, rp, 0, TAU); g.fill();
+    g.fillStyle = 'rgba(255,255,255,.75)'; g.beginPath(); g.ellipse(m - rp * .36, m - rp * .42, rp * .26, rp * .17, -.6, 0, TAU); g.fill();
+    const hz = Math.ceil(rp * 5 + 2), c2 = document.createElement('canvas');
+    c2.width = c2.height = hz;
+    const g2 = c2.getContext('2d'), m2 = hz / 2;
+    const gr2 = g2.createRadialGradient(m2, m2, 0, m2, m2, rp * 2.5);
+    gr2.addColorStop(0, 'rgba(255,255,255,1)'); gr2.addColorStop(.3, `hsla(${h},${s}%,${l + 10}%,.9)`); gr2.addColorStop(1, `hsla(${h},${s}%,${l}%,0)`);
+    g2.fillStyle = gr2; g2.fillRect(0, 0, hz, hz);
+    out.push({ base: c, half: sz / 2, hot: c2, hhalf: hz / 2 });
+  }
+  return out;
+}
+
+// the scene spans x -1.15..1.15 and y -1.62..1.2 in sim units
+function resize() {
+  const st = $('stage');
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = Math.max(1, Math.round(st.clientWidth * dpr)); Hh = Math.max(1, Math.round(st.clientHeight * dpr));
+  cv.width = W; cv.height = Hh;
+  view.S = Math.min(W / 2.34, Hh / 2.86);
+  view.ox = W / 2; view.oy = Hh / 2 + .2 * view.S;
+  sprR = 0;
+  draw();
+}
+
+function start() {
+  snd.init();
+  $('start').hidden = true;
+  if (!running) { running = true; paused = false; }
+  setPauseUi();
+}
+function restart() {
+  sim.reset(); P.n = 0; acc = 0; shake = 0; glow = 0; flash = 0; banner = 0; strain = 0;
+  doneShown = false; cardShown = false; burst = false; cracks = []; crackShown = 0; frags = []; rings = [];
+  $('done').hidden = true;
+  if (running) { paused = false; setPauseUi(); }
+  hud(true);
+}
+function setPauseUi() {
+  $('pLbl').textContent = paused ? 'Play' : 'Pause';
+  $('pIcon').setAttribute('d', paused ? 'M7 5l12 7-12 7z' : 'M8 5v14M16 5v14');
+}
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2200);
+}
+function fmtTime(t) { const m = Math.floor(t / 60), s = t - m * 60; return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1); }
+
+function hud(force) {
+  const s = sim, n = s.over ? s.final : s.n, pct = Math.min(100, n / s.TARGET * 100), pr = Math.round(Math.min(1, s.pres) * 100);
+  const key = n + '|' + Math.floor(s.t * 10) + '|' + s.crushN + '|' + s.slams + '|' + pr;
+  if (!force && key === lastHud) return;
+  lastHud = key;
+  $('sBalls').textContent = n.toLocaleString('en-US');
+  $('sBar').style.width = pct + '%';
+  $('bar').classList.toggle('hot', pct >= 85);
+  $('sCrush').textContent = s.crushN.toLocaleString('en-US');
+  $('sSlam').textContent = s.slams;
+  $('sTime').textContent = fmtTime(s.over ? s.overAt : s.t);
+  $('sPres').textContent = (s.over && !s.open ? 'MAX' : pr + '%');
+}
+
+function planCracks() {
+  // cracks along the floor and the angled corners
+  cracks = [];
+  const s = sim, K = 9;
+  for (let i = 0; i < K; i++) {
+    const u = (i + .5) / K + (Math.random() - .5) * .05; // 0..1 along the bottom path
+    let x, y, nx, ny;
+    const a = .22, b = .78;
+    if (u < a) { const f = u / a; x = -s.WX + (s.WX - s.FW) * f; y = s.CY + (s.FY - s.CY) * f; nx = -Math.SQRT1_2; ny = Math.SQRT1_2; }
+    else if (u > b) { const f = (u - b) / (1 - b); x = s.FW + (s.WX - s.FW) * f; y = s.FY - (s.FY - s.CY) * f; nx = Math.SQRT1_2; ny = Math.SQRT1_2; }
+    else { const f = (u - a) / (b - a); x = -s.FW + 2 * s.FW * f; y = s.FY; nx = 0; ny = 1; }
+    const pts = [[x + nx * .03, y + ny * .03]];
+    for (let q = 1; q <= 4; q++) { const j = (q % 2 ? 1 : -1) * (.01 + Math.random() * .015); pts.push([x - nx * q * .028 + ny * j, y - ny * q * .028 - nx * j]); }
+    cracks.push({ x, y, pts });
+  }
+  cracks.sort(() => Math.random() - .5);
+  crackShown = 0;
+}
+function makeFrags() {
+  const s = sim, T = .022, SQ = Math.SQRT1_2;
+  frags = [];
+  const pieces = [
+    [[-s.WX, s.CY - .12], [-s.WX, s.CY], [-s.FW, s.FY]],
+    [[-s.FW, s.FY], [-s.FW * .3, s.FY]],
+    [[-s.FW * .3, s.FY], [s.FW * .35, s.FY]],
+    [[s.FW * .35, s.FY], [s.FW, s.FY]],
+    [[s.FW, s.FY], [s.WX, s.CY], [s.WX, s.CY - .12]]
+  ];
+  for (const p of pieces) {
+    const cx = p.reduce((a, q) => a + q[0], 0) / p.length, cy = p.reduce((a, q) => a + q[1], 0) / p.length;
+    frags.push({ kind: 0, pts: p.map(([x, y]) => [x - cx, y - cy]), cx, cy, vx: cx * 1.4 + (Math.random() - .5) * .6, vy: -.6 - Math.random() * .9, rot: 0, vr: (Math.random() - .5) * 7 });
+  }
+  // the striped base plate snaps in two
+  for (const sg of [-1, 1]) frags.push({ kind: 1, w: s.FW, cx: sg * s.FW / 2, cy: s.FY + .062, vx: sg * (.5 + Math.random() * .5), vy: -.3 - Math.random() * .4, rot: 0, vr: sg * (1.5 + Math.random() * 2) });
+  for (let i = 0; i < 60; i++) { const x = (Math.random() * 2 - 1) * s.FW, a = Math.random() * Math.PI; P.add(x, s.FY, Math.cos(a) * 1.8, -Math.sin(a) * 1.6, .5 + Math.random() * .8, i % 3 ? 1 : 0); }
+  for (let i = 0; i < 26; i++) P.add((Math.random() * 2 - 1) * s.FW, s.FY, (Math.random() - .5) * 1.2, -Math.random() * .5, .8 + Math.random() * .7, 2);
+  void T; void SQ;
+}
+
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  const s = sim;
+  s.clearEv();
+  const live = running && !paused;
+  if (live) {
+    acc += dt;
+    let k = 0;
+    while (acc >= H && k < 5) { s.step(H); acc -= H; k++; }
+    if (k === 5) acc = 0; // slow device: run a bit slower instead of freezing
+  }
+
+  if (live) {
+    // crushed balls burst into shards
+    const cr = s.crush, m = cr.length / 3, per = m > 20 ? 4 : m > 8 ? 6 : 9;
+    for (let e = 0; e < m; e++) {
+      const x = cr[e * 3], y = cr[e * 3 + 1], c = cr[e * 3 + 2];
+      for (let q = 0; q < per; q++) {
+        const a = Math.PI + Math.random() * Math.PI, sp = .7 + Math.random() * 1.8, side = Math.random() < .5 ? -1 : 1;
+        P.add(x, y, Math.cos(a) * sp * .4 + side * sp * .9, Math.sin(a) * sp * .55, .35 + Math.random() * .5, q % 3 === 0 ? 1 : 10 + c);
+      }
+      if (rings.length < 30) rings.push({ x, y, t: 0, c });
+    }
+    if (s.evSlam) {
+      shake = 1; glow = 1;
+      const big = Math.min(1, .5 + s.slamCrush * .05);
+      for (let i = 0; i < 26 * big; i++) { const x = (Math.random() * 2 - 1) * s.HW, sg = x < 0 ? -1 : 1; P.add(x, s.FY - .01, sg * (.5 + Math.random() * 2.2), -Math.random() * .9, .3 + Math.random() * .45, i % 2 ? 0 : 1); }
+      for (let i = 0; i < 14; i++) { const sg = i % 2 ? -1 : 1; P.add(sg * (s.HW + .02), s.FY - .03 - Math.random() * .06, sg * (.6 + Math.random() * 1.2), -Math.random() * .3, .6 + Math.random() * .6, 2); }
+    }
+    if (s.evBump) { shake = Math.max(shake, .6); glow = Math.max(glow, .5); }
+    if (s.ph === 0 && s.bumped && !s.over) { glow = Math.max(glow, .45); shake = Math.max(shake, .18); if (Math.random() < .6) { const sg = Math.random() < .5 ? -1 : 1; P.add(sg * s.HW, s.pB - .01, sg * (.4 + Math.random() * 1.2), -Math.random() * .7, .3, Math.random() < .5 ? 0 : 1); } }
+    if (s.ph === 0 && s.prog > .7 && !s.over && Math.random() < .4) P.add((Math.random() * 2 - 1) * s.HW, s.pB + .01, 0, .4, .2, 0);
+    if (s.over && !doneShown) {
+      doneShown = true; banner = 1; snd.alarm();
+      $('dBalls').textContent = s.final.toLocaleString('en-US');
+      $('dTime').textContent = fmtTime(s.overAt);
+      planCracks();
+    }
+    if (s.over) {
+      const since = s.t - s.overAt;
+      strain = Math.min(1, since / BURST_AT);
+      if (!burst) {
+        shake = Math.max(shake, .25 + .6 * strain);
+        while (crackShown < cracks.length && since >= .5 + crackShown * .17) {
+          const c = cracks[crackShown++]; snd.crack(c.x * .8);
+          for (let q = 0; q < 5; q++) P.add(c.x, c.y, (Math.random() - .5) * 1.2, -Math.random() * 1.1, .3 + Math.random() * .3, 1);
+        }
+        // steam leaking from the cylinders, sparks from the jammed edge
+        for (const sg of [-1, 1]) if (Math.random() < .25 + .6 * strain) P.add(sg * (s.RODX + .07), s.CYLB - .02, sg * (.3 + Math.random() * .8), (Math.random() - .5) * .3, .6 + Math.random() * .6, 3);
+        if (Math.random() < .5 * strain) { const sg = Math.random() < .5 ? -1 : 1; P.add(sg * s.HW, s.pB, sg * (.5 + Math.random()), -Math.random() * .8, .3, 0); }
+        if (since >= BURST_AT) { burst = true; s.burst(); makeFrags(); flash = 1; shake = 1.2; snd.boom(); for (let i = 0; i < 40; i++) { const sg = i % 2 ? -1 : 1; P.add(sg * (s.RODX + (Math.random() - .5) * .05), s.CYLB + .2, sg * Math.random() * 1.2, -Math.random() * 1.2, .6 + Math.random() * .9, 3); } }
+      }
+      if (s.evLand) snd.fallThud();
+      if (!cardShown && since >= CARD_AT) {
+        cardShown = true;
+        $('dCrush').textContent = s.crushN.toLocaleString('en-US'); $('dSlam').textContent = s.slams;
+        $('done').hidden = false; snd.finish();
+      }
+    }
+    for (const f of frags) { f.vy += 3.2 * dt; f.cx += f.vx * dt; f.cy += f.vy * dt; f.rot += f.vr * dt; }
+    for (const g of rings) g.t += dt * 3.2;
+    rings = rings.filter(g => g.t < 1);
+  }
+  P.update(live ? dt : 0);
+  if (live) {
+    shake = Math.max(0, shake - dt * 3.2);
+    glow = Math.max(0, glow - dt * 1.6);
+    flash = Math.max(0, flash - dt * 2.2);
+    if (s.over) banner = Math.max(0, banner - dt * .16);
+  }
+  snd.frame(dt, s, live, strain);
+  draw();
+  hud();
+  requestAnimationFrame(frame);
+}
+
+/* ================= Drawing ================= */
+const TEAL = '#1aa39a';
+function hazard(x0, y0, w, h, n, c1, c2, skew) {
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x0, y0, w, h); ctx.clip();
+  ctx.fillStyle = c2; ctx.fillRect(x0, y0, w, h);
+  ctx.fillStyle = c1;
+  const sw = w / n;
+  for (let q = -1; q <= n; q++) {
+    const x = x0 + q * sw;
+    ctx.beginPath(); ctx.moveTo(x + skew, y0); ctx.lineTo(x + sw * .55 + skew, y0); ctx.lineTo(x + sw * .55, y0 + h); ctx.lineTo(x, y0 + h); ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+}
+function draw() {
+  const s = sim, S = view.S, k = S / 400;
+  const j = reduce ? 0 : shake * shake * 7 * k;
+  const OX = view.ox + (Math.random() - .5) * j, OY = view.oy + (Math.random() - .5) * j;
+  const X = x => OX + x * S, Y = y => OY + y * S;
+  const rp = s.r * S;
+  if (rp !== sprR) { spr = makeSprites(rp); sprR = rp; }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, Hh);
+  const fill = Math.min(1, (s.over ? s.final : s.n) / s.TARGET);
+  const bg = ctx.createRadialGradient(X(0), Y(.1), S * .2, X(0), Y(.1), S * 1.7);
+  bg.addColorStop(0, `rgba(${30 + 90 * fill},${40 + 10 * fill},${48 - 20 * fill},${.35 + .15 * fill})`); bg.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, Hh);
+
+  // striped base plate under the container
+  if (!burst) {
+    const g = .015;
+    hazard(X(-s.FW + g), Y(s.FY + .04), (2 * s.FW - 2 * g) * S, .048 * S, 17, '#f39c1e', '#0a0a0a', -.02 * S);
+  }
+
+  // balls (escaped ones fall behind everything)
+  const px = s.px, py = s.py, col = s.col, es = s.es, fl = s.fl, n = s.n;
+  for (let i = 0; i < n; i++) { const b = spr[col[i]]; ctx.drawImage(b.base, X(px[i]) - b.half, Y(py[i]) - b.half); }
+
+  // container
+  const T = .024, hT = T / 2, e = hT * (Math.SQRT2 - 1);
+  ctx.lineJoin = 'miter'; ctx.lineCap = 'butt';
+  ctx.strokeStyle = TEAL; ctx.lineWidth = T * S;
+  ctx.shadowColor = 'rgba(26,163,154,.35)'; ctx.shadowBlur = 10 * k;
+  if (!burst) {
+    ctx.beginPath();
+    ctx.moveTo(X(-s.WX - hT), Y(s.TOPY)); ctx.lineTo(X(-s.WX - hT), Y(s.CY + e)); ctx.lineTo(X(-s.FW - e), Y(s.FY + hT));
+    ctx.lineTo(X(s.FW + e), Y(s.FY + hT)); ctx.lineTo(X(s.WX + hT), Y(s.CY + e)); ctx.lineTo(X(s.WX + hT), Y(s.TOPY));
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    for (const sg of [-1, 1]) { ctx.moveTo(X(sg * (s.WX + hT)), Y(s.TOPY)); ctx.lineTo(X(sg * (s.WX + hT)), Y(s.CY - .12)); }
+    ctx.stroke();
+  }
+  ctx.shadowBlur = 0;
+  // cracks before it bursts
+  if (crackShown && !burst) {
+    ctx.globalCompositeOperation = 'lighter';
+    for (let c = 0; c < crackShown; c++) {
+      const { pts } = cracks[c];
+      ctx.beginPath(); pts.forEach(([x, y], q) => q ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)));
+      ctx.strokeStyle = 'rgba(255,90,60,.6)'; ctx.lineWidth = 6 * k; ctx.stroke();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(1, 1.8 * k); ctx.stroke();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  // flying pieces of the container and plate
+  for (const f of frags) {
+    ctx.save(); ctx.translate(X(f.cx), Y(f.cy)); ctx.rotate(f.rot);
+    if (f.kind === 0) {
+      ctx.strokeStyle = TEAL; ctx.lineWidth = T * S;
+      ctx.beginPath(); f.pts.forEach(([x, y], q) => q ? ctx.lineTo(x * S, y * S) : ctx.moveTo(x * S, y * S)); ctx.stroke();
+    } else hazard(-f.w / 2 * S, -.024 * S, f.w * S, .048 * S, 8, '#f39c1e', '#0a0a0a', -.02 * S);
+    ctx.restore();
+  }
+
+  // ---- the press ----
+  const pB = s.pB, jit = s.over && !burst ? (Math.random() - .5) * 3 * k * (.3 + strain) : 0;
+  const PX = x => X(x) + jit, PY = y => Y(y);
+  const snap = s.CYLB + .2;
+  // rods
+  for (const sg of [-1, 1]) {
+    const rx = sg * s.RODX, rw = s.RODR * 2 * S;
+    const g = ctx.createLinearGradient(X(rx) - rw / 2, 0, X(rx) + rw / 2, 0);
+    g.addColorStop(0, '#5d626b'); g.addColorStop(.45, '#d3d7de'); g.addColorStop(1, '#4f535b');
+    ctx.fillStyle = g;
+    const yA = pB + s.RODA;
+    if (!burst) ctx.fillRect(X(rx) - rw / 2, Y(s.CYLB), rw, Y(yA + .02) - Y(s.CYLB));
+    else {
+      ctx.fillRect(X(rx) - rw / 2, Y(s.CYLB), rw, (snap - s.CYLB) * S);
+      ctx.save(); ctx.translate(X(rx) + jit, 0);
+      const g2 = ctx.createLinearGradient(-rw / 2, 0, rw / 2, 0); g2.addColorStop(0, '#5d626b'); g2.addColorStop(.45, '#d3d7de'); g2.addColorStop(1, '#4f535b');
+      ctx.fillStyle = g2; ctx.fillRect(-rw / 2, Y(yA - .22), rw, .24 * S); ctx.restore();
+    }
+  }
+  // cylinders at the top
+  for (const sg of [-1, 1]) {
+    const cx0 = X(sg * s.RODX), cw = .12 * S, top = Y(-1.9), bot = Y(s.CYLB - .03);
+    const g = ctx.createLinearGradient(cx0 - cw / 2, 0, cx0 + cw / 2, 0);
+    g.addColorStop(0, '#24272d'); g.addColorStop(.5, '#4b5059'); g.addColorStop(1, '#202328');
+    ctx.fillStyle = g; ctx.fillRect(cx0 - cw / 2, top, cw, bot - top);
+    ctx.fillStyle = '#626873'; ctx.fillRect(cx0 - .085 * S, bot, .17 * S, .03 * S);
+    ctx.fillStyle = '#2a2d33';
+    for (const q of [-1, 1]) { ctx.beginPath(); ctx.arc(cx0 + q * .065 * S, bot + .015 * S, 1.8 * k, 0, TAU); ctx.fill(); }
+    if (s.over && !burst) { ctx.fillStyle = `rgba(255,60,40,${.3 + .4 * (Math.sin(s.t * 26) > 0)})`; ctx.fillRect(cx0 - cw / 2, bot - .05 * S, cw, .02 * S); }
+  }
+  // head body: trapezoid
+  const tb = pB - s.BAND, tt = tb - s.TRAP;
+  const hg = ctx.createLinearGradient(0, PY(tt), 0, PY(tb));
+  hg.addColorStop(0, '#51555e'); hg.addColorStop(1, '#33363d');
+  ctx.fillStyle = hg;
+  ctx.beginPath(); ctx.moveTo(PX(-s.HW), PY(tb)); ctx.lineTo(PX(-s.TW), PY(tt)); ctx.lineTo(PX(s.TW), PY(tt)); ctx.lineTo(PX(s.HW), PY(tb)); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#7b808a'; ctx.lineWidth = Math.max(1, 1.6 * k); ctx.stroke();
+  ctx.strokeStyle = 'rgba(20,22,26,.55)'; ctx.lineWidth = Math.max(1, 1.2 * k);
+  for (const x of [-.5, -.2, .2, .5]) { const top = Math.abs(x) <= s.TW ? tt : tb - s.TRAP * (s.HW - Math.abs(x)) / (s.HW - s.TW); ctx.beginPath(); ctx.moveTo(PX(x), PY(top + .01)); ctx.lineTo(PX(x), PY(tb)); ctx.stroke(); }
+  ctx.fillStyle = '#8e939d';
+  for (let q = 0; q <= 8; q++) {
+    const f = q / 8;
+    for (const sg of [-1, 1]) { ctx.beginPath(); ctx.arc(PX(sg * (s.HW - (s.HW - s.TW) * f) * .985 - sg * .012), PY(tb - s.TRAP * f + .016), 1.5 * k, 0, TAU); ctx.fill(); }
+  }
+  // gauge on top
+  const gx = PX(0), gy = PY(tt - .012), gr = .044 * S;
+  ctx.fillStyle = '#3d4047'; ctx.fillRect(gx - .085 * S, PY(tt - .07), .17 * S, .075 * S);
+  ctx.strokeStyle = '#6d727c'; ctx.lineWidth = Math.max(1, 1.2 * k); ctx.strokeRect(gx - .085 * S, PY(tt - .07), .17 * S, .075 * S);
+  ctx.fillStyle = '#f2f2ee'; ctx.beginPath(); ctx.arc(gx, gy, gr, 0, TAU); ctx.fill();
+  ctx.strokeStyle = '#1b1c20'; ctx.lineWidth = Math.max(1, 2 * k); ctx.stroke();
+  const A0 = Math.PI * .75, A1 = Math.PI * 2.25;
+  ctx.strokeStyle = '#e0352b'; ctx.lineWidth = Math.max(1, 2.4 * k);
+  ctx.beginPath(); ctx.arc(gx, gy, gr * .78, A0 + (A1 - A0) * .78, A1); ctx.stroke();
+  ctx.strokeStyle = '#33343a'; ctx.lineWidth = Math.max(1, 1 * k);
+  for (let q = 0; q <= 8; q++) { const a = A0 + (A1 - A0) * q / 8; ctx.beginPath(); ctx.moveTo(gx + Math.cos(a) * gr * .62, gy + Math.sin(a) * gr * .62); ctx.lineTo(gx + Math.cos(a) * gr * .8, gy + Math.sin(a) * gr * .8); ctx.stroke(); }
+  const pv = Math.min(1.08, s.pres) + (s.over && !burst ? (Math.random() - .5) * .08 : 0), na = A0 + (A1 - A0) * Math.max(0, Math.min(1.06, pv));
+  ctx.strokeStyle = '#d0261c'; ctx.lineWidth = Math.max(1, 2 * k); ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx + Math.cos(na) * gr * .78, gy + Math.sin(na) * gr * .78); ctx.stroke();
+  ctx.fillStyle = '#1b1c20'; ctx.beginPath(); ctx.arc(gx, gy, 2.2 * k, 0, TAU); ctx.fill();
+  ctx.lineCap = 'butt';
+  // hazard band (flashes red when jammed)
+  const red = s.over && !burst && Math.sin(s.t * 22) > 0;
+  hazard(PX(-s.HW), PY(tb), 2 * s.HW * S, (s.BAND - s.TEETH) * S, 20, red ? '#ff3b30' : '#f5c518', '#121212', -.035 * S);
+  ctx.strokeStyle = '#8d929c'; ctx.lineWidth = Math.max(1, 2 * k); ctx.strokeRect(PX(-s.HW), PY(tb), 2 * s.HW * S, (s.BAND - s.TEETH) * S);
+  // serrated edge
+  const NT = 30, tw = 2 * s.HW / NT, ty0 = pB - s.TEETH;
+  const hot = Math.max(glow, s.over && !burst ? .5 + .5 * strain : 0);
+  ctx.fillStyle = hot > .02 ? `rgb(${90 + 165 * hot},${95 + 70 * hot},${104 - 60 * hot})` : '#5a5e67';
+  ctx.beginPath(); ctx.moveTo(PX(-s.HW), PY(ty0));
+  for (let q = 0; q < NT; q++) { ctx.lineTo(PX(-s.HW + (q + .5) * tw), PY(pB)); ctx.lineTo(PX(-s.HW + (q + 1) * tw), PY(ty0)); }
+  ctx.closePath(); ctx.fill();
+  if (hot > .02) {
+    ctx.globalCompositeOperation = 'lighter';
+    const gg = ctx.createLinearGradient(0, PY(ty0), 0, PY(pB + .12));
+    gg.addColorStop(0, `rgba(255,150,40,${.55 * hot})`); gg.addColorStop(.35, `rgba(255,110,20,${.35 * hot})`); gg.addColorStop(1, 'rgba(255,80,0,0)');
+    ctx.fillStyle = gg; ctx.fillRect(PX(-s.HW - .03), PY(ty0), (2 * s.HW + .06) * S, .16 * S);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  // glow on brand new balls, crush rings, particles
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < n; i++) {
+    const f = fl[i];
+    if (f > .02) { const b = spr[col[i]]; ctx.globalAlpha = f > 1 ? 1 : f; ctx.drawImage(b.hot, X(px[i]) - b.hhalf, Y(py[i]) - b.hhalf); }
+  }
+  for (const g of rings) {
+    ctx.globalAlpha = 1 - g.t; ctx.strokeStyle = palCss(g.c); ctx.lineWidth = Math.max(1, 3 * k * (1 - g.t));
+    ctx.beginPath(); ctx.ellipse(X(g.x), Y(g.y), rp * (1 + g.t * 3), rp * (.4 + g.t), 0, 0, TAU); ctx.stroke();
+  }
+  ctx.lineCap = 'round';
+  for (let i = 0; i < P.n; i++) {
+    const life = P.l[i] / P.ml[i], kd = P.k[i], x = X(P.x[i]), y = Y(P.y[i]);
+    if (kd === 2 || kd === 3) {
+      ctx.globalAlpha = life * (kd === 3 ? .35 : .22);
+      ctx.fillStyle = kd === 3 ? '#e8eef2' : '#9a9286';
+      ctx.beginPath(); ctx.arc(x, y, (6 + (1 - life) * 22) * k, 0, TAU); ctx.fill();
+      continue;
+    }
+    ctx.globalAlpha = life;
+    ctx.strokeStyle = kd === 1 ? '#ffffff' : kd === 0 ? '#ffb347' : palCss(kd - 10);
+    ctx.lineWidth = Math.max(1, (kd >= 10 ? 2.6 : 1.8) * k);
+    const a = P.a[i], L = (kd === 0 ? 0 : 5 * k);
+    if (kd === 0) { ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - P.vx[i] * S * .025, y - P.vy[i] * S * .025); ctx.stroke(); }
+    else { ctx.beginPath(); ctx.moveTo(x - Math.cos(a) * L, y - Math.sin(a) * L); ctx.lineTo(x + Math.cos(a) * L, y + Math.sin(a) * L); ctx.stroke(); }
+  }
+  ctx.lineCap = 'butt';
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+
+  // OVERLOAD banner
+  if (banner > 0) {
+    const a = Math.min(1, banner * 3), sc = 1 + (1 - Math.min(1, (1 - banner) * 8)) * .4;
+    ctx.save();
+    ctx.translate(X(0), Y(-.98)); ctx.scale(sc, sc);
+    ctx.globalAlpha = a;
+    ctx.font = `800 ${Math.round(56 * k)}px Sora, system-ui, sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round'; ctx.lineWidth = 9 * k; ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.strokeText('OVERLOAD!', 0, 0);
+    ctx.shadowColor = 'rgba(255,40,30,.9)'; ctx.shadowBlur = 24 * k;
+    ctx.fillStyle = '#ff3b30'; ctx.fillText('OVERLOAD!', 0, 0);
+    ctx.restore();
+  }
+  if (flash > 0) {
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = `rgba(255,235,220,${flash * .4})`; ctx.fillRect(0, 0, W, Hh);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+}
+
+/* ================= Wiring ================= */
+new ResizeObserver(resize).observe($('stage'));
+resize();
+hud(true);
+requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
+
+$('start').addEventListener('click', start);
+$('start').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); start(); } });
+$('bRestart').addEventListener('click', () => { snd.init(); restart(); });
+$('replay').addEventListener('click', () => { snd.init(); restart(); });
+$('bPause').addEventListener('click', () => { if (!running) return start(); paused = !paused; snd.init(); setPauseUi(); });
+$('bSound').addEventListener('click', () => {
+  snd.init(); snd.setOn(!snd.on);
+  $('bSound').setAttribute('aria-pressed', snd.on);
+  $('sWave').style.display = snd.on ? '' : 'none';
+  $('sLbl').textContent = snd.on ? 'Sound' : 'Muted';
+});
+$('bSpeed').addEventListener('click', () => {
+  speedIdx = (speedIdx + 1) % speeds.length; sim.speed = speeds[speedIdx];
+  $('spLbl').textContent = 'Press ' + speeds[speedIdx] + '×';
+});
+$('bHide').addEventListener('click', () => { document.body.classList.add('clean'); toast('Tap the screen to show controls'); });
+cv.addEventListener('click', () => { if (document.body.classList.contains('clean')) document.body.classList.remove('clean'); });
+window.addEventListener('keydown', e => {
+  if (e.target.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;
+  if (e.key === ' ') { e.preventDefault(); $('start').hidden ? $('bPause').click() : start(); }
+  else if (e.key === 'r' || e.key === 'R') { snd.init(); restart(); if (!running) start(); }
+  else if (e.key === 'm' || e.key === 'M') $('bSound').click();
+  else if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('clean');
+});
+window.__press = { sim, start, restart };
+}
+</script>
+<script>
+{
+// back to the hub with Esc, and a full screen toggle
+const d = document, el = d.documentElement, b = d.getElementById('bFull');
+const fsEl = () => d.fullscreenElement || d.webkitFullscreenElement;
+const can = el.requestFullscreen || el.webkitRequestFullscreen;
+if (!can || (d.fullscreenEnabled === false && !d.webkitFullscreenEnabled)) b.hidden = true;
+function toggleFull() {
+  if (fsEl()) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+  else { const p = (el.requestFullscreen || el.webkitRequestFullscreen).call(el); if (p && p.catch) p.catch(() => {}); }
+}
+function syncFull() {
+  const on = !!fsEl();
+  d.getElementById('fLbl').textContent = on ? 'Exit full' : 'Full screen';
+  d.getElementById('fIcon').setAttribute('d', on ? 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5' : 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5');
+}
+b.addEventListener('click', toggleFull);
+d.addEventListener('fullscreenchange', syncFull);
+d.addEventListener('webkitfullscreenchange', syncFull);
+addEventListener('keydown', e => {
+  if (e.key === 'f' || e.key === 'F') toggleFull();
+  else if (e.key === 'Escape' && !fsEl() && parent !== window) parent.postMessage('close-sim', '*');
+});
+}
+</script>
+</body>
+</html>

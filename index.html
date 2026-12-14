@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Satisfying simulations</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--ink:#f4f4f6;--mute:#8b8b98;--accent:#ff3b30;--panel:#0d0d12;--line:#22222b}
+*{box-sizing:border-box}
+html,body{margin:0;background:#000;color:var(--ink);font-family:Sora,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-tap-highlight-color:transparent}
+body.playing{overflow:hidden}
+main{max-width:1180px;margin:0 auto;padding:clamp(28px,6vw,72px) clamp(16px,4vw,40px) 56px}
+.kick{font-size:13px;font-weight:600;color:var(--accent);letter-spacing:.08em;text-transform:uppercase;margin:0}
+h1{margin:10px 0 0;font-size:clamp(32px,6vw,56px);line-height:1.04;font-weight:800;letter-spacing:-.01em}
+h1 em{font-style:normal;color:var(--accent)}
+.lede{margin:14px 0 0;color:var(--mute);font-size:clamp(14px,1.6vw,16px);max-width:36em;line-height:1.55}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:18px;margin-top:clamp(28px,4vw,44px)}
+.card{position:relative;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:20px;overflow:hidden;cursor:pointer;text-align:left;color:inherit;font:inherit;padding:0;transition:transform .25s cubic-bezier(.2,.9,.3,1.2),border-color .25s,box-shadow .25s}
+.card:hover{transform:translateY(-4px);border-color:color-mix(in srgb,var(--c) 55%,var(--line));box-shadow:0 18px 50px -20px color-mix(in srgb,var(--c) 60%,transparent)}
+.card:focus-visible{outline:2px solid var(--c);outline-offset:3px}
+.card canvas{display:block;width:100%;aspect-ratio:4/3;background:#000}
+.meta{padding:16px 18px 18px;display:flex;flex-direction:column;gap:6px}
+.num{font-size:12px;font-weight:600;color:var(--c);letter-spacing:.04em}
+.num span{color:var(--mute);font-weight:400}
+.card h2{margin:0;font-size:20px;font-weight:800;line-height:1.2}
+.card p{margin:0;color:var(--mute);font-size:13.5px;line-height:1.5}
+.play{position:absolute;top:14px;right:14px;width:46px;height:46px;border-radius:50%;background:var(--c);display:grid;place-items:center;box-shadow:0 0 0 6px color-mix(in srgb,var(--c) 22%,transparent);transition:transform .25s}
+.card:hover .play{transform:scale(1.1)}
+.play svg{width:18px;height:18px;fill:#fff;margin-left:3px}
+footer{margin-top:40px;color:#55555f;font-size:12px}
+/* player */
+#player{position:fixed;inset:0;z-index:20;background:#000;display:none}
+#player.on{display:block;animation:fade .3s ease}
+#player iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
+#close{position:absolute;top:calc(12px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));z-index:2;width:44px;height:44px;border-radius:50%;border:1px solid #2c2c36;background:rgba(14,14,18,.85);color:#e6e6ea;display:grid;place-items:center;cursor:pointer;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+#close:hover{background:#1c1c24}
+#close:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#close svg{width:20px;height:20px;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;fill:none}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.card,.play{transition:none}#player.on{animation:none}}
+</style>
+</head>
+<body>
+<main>
+  <p class="kick">Oddly satisfying</p>
+  <h1>Satisfying <em>simulations</em></h1>
+  <p class="lede">Physics toys where every ball multiplies until something gives. Pick one, turn your sound on and watch it fill up.</p>
+  <div class="grid" id="grid"></div>
+  <footer>Press Esc or the ✕ button to come back here.</footer>
+</main>
+<div id="player" role="dialog" aria-modal="true" aria-label="Simulation">
+  <button id="close" type="button" aria-label="Back to all simulations"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <iframe id="frame" title="Simulation" allow="autoplay; fullscreen"></iframe>
+</div>
+<script>
+{
+const TAU = Math.PI * 2;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const SIMS = [
+  { id: 'laser-split', num: '01', tag: 'Laser split', title: 'Laser blade split', color: '#ff3344', src: 'sims/laser-split.html',
+    desc: 'A spinning laser blade cuts every ball it touches in two, until the circle is packed and shatters.', draw: drawLaser },
+  { id: 'overflow', num: '02', tag: 'Overflow', title: 'Will it overflow?', color: '#ffb02a', src: 'sims/overflow.html',
+    desc: 'A swinging paddle crushes balls against the walls and each one splits in two, until the rim bursts open.', draw: drawOverflow },
+  { id: 'hydraulic-press', num: '03', tag: 'Press', title: 'Hydraulic press split', color: '#1fb5a8', src: 'sims/hydraulic-press.html',
+    desc: 'A heavy press slams into a box of balls and every crushed ball splits into 3, until the press jams and the box bursts.', draw: drawPress }
+];
+
+/* ---------- cards ---------- */
+const grid = document.getElementById('grid'), previews = [];
+for (const s of SIMS) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'card'; b.style.setProperty('--c', s.color);
+  b.setAttribute('aria-label', 'Play ' + s.title);
+  b.innerHTML = `<canvas aria-hidden="true"></canvas><span class="play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg></span>
+    <span class="meta"><span class="num">${s.num} <span>— ${s.tag}</span></span><h2>${s.title}</h2><p>${s.desc}</p></span>`;
+  b.addEventListener('click', () => open(s.id));
+  grid.appendChild(b);
+  previews.push({ s, cv: b.querySelector('canvas'), seed: Math.random() * 100 });
+}
+
+/* ---------- player ---------- */
+const player = document.getElementById('player'), frame = document.getElementById('frame');
+let current = null, lastFocus = null;
+function open(id, fromHash) {
+  const s = SIMS.find(x => x.id === id); if (!s) return;
+  if (current === id) return;
+  current = id; lastFocus = document.activeElement;
+  frame.src = s.src; frame.title = s.title;
+  document.title = s.title + ' · Satisfying simulations';
+  player.classList.add('on'); document.body.classList.add('playing');
+  if (!fromHash) history.pushState({ sim: id }, '', '#' + id);
+  frame.addEventListener('load', () => { try { frame.contentWindow.focus(); } catch (e) {} }, { once: true });
+}
+function close(fromHash) {
+  if (!current) return;
+  current = null;
+  player.classList.remove('on'); document.body.classList.remove('playing');
+  frame.src = 'about:blank';
+  document.title = 'Satisfying simulations';
+  if (!fromHash && location.hash) history.back();
+  if (lastFocus) lastFocus.focus();
+}
+document.getElementById('close').addEventListener('click', () => close());
+addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+addEventListener('message', e => { if (e.data === 'close-sim') close(); });
+addEventListener('popstate', () => { const id = location.hash.slice(1); id ? open(id, true) : close(true); });
+if (location.hash) open(location.hash.slice(1), true);
+
+/* ---------- animated previews ---------- */
+const PAL = ['#ff3b30', '#ff9f1a', '#ffd24a', '#7ed957', '#1fb5a8', '#3fa9ff', '#8a6cff', '#ff5fa2'];
+function ball(g, x, y, r, c) {
+  g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
+  const gr = g.createRadialGradient(x - r * .35, y - r * .4, 0, x, y, r);
+  gr.addColorStop(0, 'rgba(255,255,255,.85)'); gr.addColorStop(.35, 'rgba(255,255,255,0)'); gr.addColorStop(1, 'rgba(0,0,0,.45)');
+  g.fillStyle = gr; g.fill();
+}
+function rnd(seed) { let a = seed * 9301 + 49297; return () => (a = (a * 9301 + 49297) % 233280) / 233280; }
+// a pile of balls that grows over a loop of `period` seconds
+function fillCount(t, period, max) { const f = (t % period) / period; return Math.max(1, Math.floor(max * Math.min(1, f * f * 1.2))); }
+
+function drawLaser(g, w, h, t, seed) {
+  const cx = w / 2, cy = h / 2, R = Math.min(w, h) * .4, r = R * .045, n = fillCount(t, 9, 240), rr = rnd(7);
+  const hue = (2 + Math.log2(n) * 31) % 360;
+  g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 2; g.beginPath(); g.arc(cx, cy, R + 2, 0, TAU); g.stroke();
+  for (let i = 0; i < n; i++) {
+    const level = cy + R * (1 - 2.1 * Math.min(1, n / 240));
+    const x = cx + (rr() * 2 - 1) * R, y = level + rr() * (cy + R - level);
+    if (Math.hypot(x - cx, y - cy) > R - r || Math.hypot(x - cx, y - cy) < R * .14) continue;
+    ball(g, x, y, r, `hsl(${hue} 88% 58%)`);
+  }
+  const ang = t * TAU / 2.6;
+  g.fillStyle = '#1c1c22'; g.beginPath(); g.arc(cx, cy, R * .12, 0, TAU); g.fill();
+  g.lineCap = 'round';
+  for (const [lw, a] of [[14, .12], [7, .35], [3, .9]]) {
+    g.strokeStyle = `rgba(255,50,60,${a})`; g.lineWidth = lw;
+    g.beginPath(); g.moveTo(cx + Math.cos(ang) * R * .12, cy + Math.sin(ang) * R * .12); g.lineTo(cx + Math.cos(ang) * R, cy + Math.sin(ang) * R); g.stroke();
+  }
+  g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(cx + Math.cos(ang) * R * .12, cy + Math.sin(ang) * R * .12); g.lineTo(cx + Math.cos(ang) * R, cy + Math.sin(ang) * R); g.stroke();
+}
+
+function drawOverflow(g, w, h, t) {
+  const cx = w / 2, cy = h / 2, R = Math.min(w, h) * .4, r = R * .04, n = fillCount(t, 10, 320), rr = rnd(3);
+  g.fillStyle = '#060609'; g.beginPath(); g.arc(cx, cy, R, 0, TAU); g.fill();
+  const level = cy + R * (1 - 1.7 * Math.min(1, n / 320));
+  for (let i = 0; i < n; i++) {
+    const x = cx + (rr() * 2 - 1) * R, y = level + rr() * (cy + R - level);
+    if (Math.hypot(x - cx, y - cy) > R - r) continue;
+    ball(g, x, y, r, PAL[Math.floor(Math.log2(i + 2) * .75) % PAL.length]);
+  }
+  // wedges + paddle
+  const PY = cy + R * .93;
+  g.save(); g.beginPath(); g.arc(cx, cy, R, 0, TAU); g.clip();
+  g.fillStyle = '#a3a8c8';
+  for (const sd of [-1, 1]) { g.beginPath(); g.moveTo(cx, PY); g.lineTo(cx + sd * R * .78, cy + R * .3); g.lineTo(cx + sd * R, cy + R); g.lineTo(cx, cy + R); g.closePath(); g.fill(); }
+  const sw = Math.sin(t * Math.PI / 1.3) * .62;
+  g.save(); g.translate(cx, PY); g.rotate(sw);
+  g.fillStyle = '#d6d9ee'; g.beginPath(); g.moveTo(0, 0); g.lineTo(-R * .2, -R * 1.05); g.lineTo(R * .2, -R * 1.05); g.closePath(); g.fill();
+  g.restore();
+  g.fillStyle = '#7d82a3'; g.beginPath(); g.arc(cx, PY, R * .22, Math.PI, 0); g.fill();
+  g.restore();
+  g.lineWidth = R * .07; g.strokeStyle = '#2c3048'; g.beginPath(); g.arc(cx, cy, R + R * .035, 0, TAU); g.stroke();
+}
+
+function drawPress(g, w, h, t) {
+  const S = Math.min(w / 2.4, h / 2.2), cx = w / 2, by = h * .9, WX = S * .95, FW = S * .7, n = fillCount(t, 9, 200), rr = rnd(5), r = S * .045;
+  const level = by - S * 1.25 * Math.min(1, n / 200) - r;
+  for (let i = 0; i < n; i++) {
+    const x = cx + (rr() * 2 - 1) * (WX - r), y = level + rr() * (by - level - r);
+    const ax = Math.abs(x - cx);
+    if (ax > FW && y > by - (ax - FW)) continue;
+    ball(g, x, y, r, PAL[i % PAL.length]);
+  }
+  g.strokeStyle = '#1aa39a'; g.lineWidth = 4; g.lineJoin = 'miter';
+  g.beginPath(); g.moveTo(cx - WX, by - S * 1.6); g.lineTo(cx - WX, by - (WX - FW)); g.lineTo(cx - FW, by); g.lineTo(cx + FW, by); g.lineTo(cx + WX, by - (WX - FW)); g.lineTo(cx + WX, by - S * 1.6); g.stroke();
+  // press: drop, hold, rise
+  const ph = (t % 2.2) / 2.2, top = by - S * 1.7, bottom = Math.max(level + r * 1.2, by - S * 1.3);
+  const y = ph < .25 ? top + (bottom - top) * (ph / .25) ** 2 : ph < .4 ? bottom : top + (bottom - top) * (1 - Math.min(1, (ph - .4) / .4)) ** 1;
+  const HW = S * .66;
+  g.fillStyle = '#c9ccd3'; for (const sd of [-1, 1]) g.fillRect(cx + sd * S * .33 - 3, 0, 6, y - S * .3);
+  g.fillStyle = '#44474f'; g.beginPath(); g.moveTo(cx - HW, y - S * .11); g.lineTo(cx - S * .2, y - S * .4); g.lineTo(cx + S * .2, y - S * .4); g.lineTo(cx + HW, y - S * .11); g.closePath(); g.fill();
+  const band = S * .11, n2 = 16, swd = 2 * HW / n2;
+  g.save(); g.beginPath(); g.rect(cx - HW, y - band, 2 * HW, band); g.clip();
+  g.fillStyle = '#121212'; g.fillRect(cx - HW, y - band, 2 * HW, band); g.fillStyle = '#f5c518';
+  for (let q = -1; q <= n2; q++) { const x = cx - HW + q * swd; g.beginPath(); g.moveTo(x + 6, y - band); g.lineTo(x + swd * .55 + 6, y - band); g.lineTo(x + swd * .55, y); g.lineTo(x, y); g.closePath(); g.fill(); }
+  g.restore();
+}
+
+let visible = true;
+document.addEventListener('visibilitychange', () => visible = !document.hidden);
+function loop(now) {
+  if (visible && !current) {
+    const t = reduce ? 6 : now / 1000;
+    for (const p of previews) {
+      const c = p.cv, dpr = Math.min(devicePixelRatio || 1, 2), w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr);
+      if (!w || !h) continue;
+      if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+      const g = c.getContext('2d');
+      g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+      const bg = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.max(w, h) * .6);
+      bg.addColorStop(0, p.s.color + '22'); bg.addColorStop(1, 'transparent');
+      g.fillStyle = bg; g.fillRect(0, 0, w, h);
+      p.s.draw(g, w, h, t + p.seed, p.seed);
+    }
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
