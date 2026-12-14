@@ -73,6 +73,8 @@ body.clean #ctrl{display:none}
 [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){#done .card{animation:none}.bar.hot i{animation:none}}
 </style>
+<link rel="stylesheet" href="common.css">
+<style>:root{--stage-k:1.24}</style>
 </head>
 <body>
 <div id="app">
@@ -1106,6 +1108,7 @@ window.addEventListener('keydown', e => {
   else if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('clean');
 });
 window.__press = { sim, start, restart };
+window.__sim = { snd, start, restart, sceneAspect: 0.8156 };
 }
 </script>
 <script>
@@ -1133,5 +1136,6 @@ addEventListener('keydown', e => {
 });
 }
 </script>
+<script src="extras.js"></script>
 </body>
 </html>
