@@ -189,16 +189,20 @@
       done: done && !done.hidden ? [...done.querySelectorAll('.card p')].map(p => p.textContent.replace(/\s+/g, ' ').trim()) : null
     };
   }
-  // the simulation canvas, cropped around the scene and scaled into the box
-  function scene(bx, by, bw, bh) {
-    const W = cv.width, H = cv.height, a = api.sceneAspect || 1;
+  // size of the scene inside the simulation canvas, in canvas pixels
+  function sceneRect() {
+    const W = cv.width, H = cv.height, a = api.sceneAspect || 1, f = api.sceneFill || 1;
     let sw = W, sh = W / a; if (sh > H) { sh = H; sw = H * a; }
-    const k = Math.min(bw / sw, bh / sh), cx = W / 2, cy = H / 2;
-    const hw = bw / (2 * k), hh = bh / (2 * k);
-    const x0 = Math.max(0, cx - hw), x1 = Math.min(W, cx + hw), y0 = Math.max(0, cy - hh), y1 = Math.min(H, cy + hh);
+    return [sw * f, sh * f];
+  }
+  // draw the simulation canvas scaled by k with its centre at (dcx, dcy), only inside the clip box
+  function scene(dcx, dcy, k, bx, by, bw, bh) {
+    const W = cv.width, H = cv.height, cx = W / 2, cy = H / 2;
+    const x0 = Math.max(0, cx + (bx - dcx) / k), x1 = Math.min(W, cx + (bx + bw - dcx) / k);
+    const y0 = Math.max(0, cy + (by - dcy) / k), y1 = Math.min(H, cy + (by + bh - dcy) / k);
     if (x1 <= x0 || y1 <= y0) return;
     g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
-    g.drawImage(cv, x0, y0, x1 - x0, y1 - y0, bx + bw / 2 + (x0 - cx) * k, by + bh / 2 + (y0 - cy) * k, (x1 - x0) * k, (y1 - y0) * k);
+    g.drawImage(cv, x0, y0, x1 - x0, y1 - y0, dcx + (x0 - cx) * k, dcy + (y0 - cy) * k, (x1 - x0) * k, (y1 - y0) * k);
   }
   function doneCard(I, cx, cy, s) {
     if (!I.done || I.done.length < 2) return;
@@ -242,33 +246,39 @@
   }
 
   function paint() {
-    const W = fmt.w, H = fmt.h, I = info();
+    const W = fmt.w, H = fmt.h, I = info(), [sw, sh] = sceneRect();
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
     g.textBaseline = 'top'; g.textAlign = 'left';
+    const n = I.stats.length;
     if (H > W) {
-      // 9:16 — title and stats on top, the scene fills the rest
-      const s = 2, pad = 64, inner = W - pad * 2;
-      let y = header(I, pad, 96, s, inner);
-      y = count(I, pad, y, s, inner);
-      const n = I.stats.length, cw = inner / Math.max(1, n);
-      for (let i = 0; i < n; i++) stat(I, i, pad + i * cw, y, s);
-      y += 60 * s;
-      const top = y, bottom = H - 70;
-      scene(0, top, W, bottom - top);
-      doneCard(I, W / 2, (top + bottom) / 2, 1.9);
-    } else {
-      // 16:9 — title and stats on the left, the scene on the right
-      const s = 1.6, pad = 110, colW = 640, sx = 780;
+      // 9:16: title and stats on top, the scene right under them; the block is centred so there is no empty band
+      const s = 2.15, pad = 64, inner = W - pad * 2, gap = 40, minTop = 90, maxBottom = H - 90;
       g.font = `800 ${40 * s}px ${FONT}`;
-      const lines = wrap(titleRuns(), colW).length, rows = Math.ceil(I.stats.length / 2);
-      const total = (30 + lines * 46 + 14 + 38 + 6 + 18 + rows * 62) * s;
-      let y = Math.max(50, (H - total) / 2);
-      y = header(I, pad, y, s, colW);
-      y = count(I, pad, y, s, 480);
-      for (let i = 0; i < I.stats.length; i++) stat(I, i, pad + (i % 2) * 260, y + Math.floor(i / 2) * 62 * s, s);
-      scene(sx, 30, W - sx - 40, H - 60);
-      doneCard(I, sx + (W - sx - 40) / 2, H / 2, 1.6);
+      const lines = wrap(titleRuns(), inner).length;
+      const textH = (30 + lines * 46 + 14 + 62 + 41) * s;
+      const k = Math.min(W / sw, (maxBottom - minTop - textH - gap) / sh), dh = sh * k;
+      const top = Math.max(minTop, (H - (textH + gap + dh)) / 2);
+      let y = header(I, pad, top, s, inner);
+      y = count(I, pad, y, s, inner);
+      const cw = inner / Math.max(1, n);
+      for (let i = 0; i < n; i++) stat(I, i, pad + i * cw, y, s);
+      const sTop = top + textH + gap, dcy = sTop + dh / 2;
+      scene(W / 2, dcy, k, 0, sTop - gap / 2, W, H - sTop + gap / 2);
+      doneCard(I, W / 2, dcy, 1.9);
+    } else {
+      // 16:9: title on the top left, stats on the top right, the scene right under them
+      const s = 1.35, pad = 96, rx = 1130, rw = W - rx - pad, top = 56, gap = 28;
+      g.font = `800 ${40 * s}px ${FONT}`;
+      const lines = wrap(titleRuns(), rx - pad - 60).length;
+      const leftH = (30 + lines * 46) * s, rightH = (62 + 41) * s, bandH = Math.max(leftH, rightH);
+      header(I, pad, top + bandH - leftH, s, rx - pad - 60);
+      const y = count(I, rx, top + bandH - rightH, s, rw);
+      const cw = rw / Math.max(1, n);
+      for (let i = 0; i < n; i++) stat(I, i, rx + i * cw, y, s);
+      const sTop = top + bandH + gap, k = Math.min((W - pad * 2) / sw, (H - sTop - 36) / sh), dh = sh * k, dcy = sTop + dh / 2;
+      scene(W / 2, dcy, k, 0, sTop - gap / 2, W, H - sTop + gap / 2);
+      doneCard(I, W / 2, dcy, 1.5);
     }
   }
 })();

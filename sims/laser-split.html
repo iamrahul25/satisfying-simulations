@@ -69,7 +69,7 @@ body.clean #ctrl{display:none}
 [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){#done .card{animation:none}}
 </style>
-<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="common.css?v=3">
 </head>
 <body>
 <div id="app">
@@ -755,7 +755,7 @@ window.addEventListener('keydown', e => {
 });
 window.addEventListener('hashchange', () => { loadSim(); restart(); });
 window.__laser = { get sim() { return sim; }, start, restart };
-window.__sim = { snd, start, restart, sceneAspect: 1 };
+window.__sim = { snd, start, restart, sceneAspect: 1, sceneFill: 0.99 };
 }
 </script>
 <script>
@@ -783,6 +783,6 @@ addEventListener('keydown', e => {
 });
 }
 </script>
-<script src="extras.js"></script>
+<script src="extras.js?v=3"></script>
 </body>
 </html>
